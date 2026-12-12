@@ -38,3 +38,4 @@ En la máquina del dueño se revisa y se une con `git fetch` + `git merge origin
 - `ceo-mentor` vive en el vault pero no en `hats/` del repo, así que no se reescribió.
 - Para traerlo: `git fetch` + `git merge origin/hats/skills-compartidos`; luego respaldar
   `_empresa/hats/`, copiar encima los `hats/` del repo y correr `npm run hats`.
+- Decisión 12 dic: los HATs de desarrollo siguen cargando CLAUDE.md (sin `omitClaudeMd`), porque ese campo también les quitaría el CLAUDE.md de cada proyecto.
