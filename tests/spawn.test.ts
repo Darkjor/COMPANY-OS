@@ -10,6 +10,12 @@ const dev = parseHat("---\nname: dev-backend\ndescription: d\nmodel: sonnet\ndep
 const brief = "## Objetivo\nX\n## Contexto\nY mínimo necesario para la tarea.\n## Entregable\nProyectos/demo/research/2026-10-01-x/informe.md";
 
 describe("planSpawn", () => {
+  it("only dev HATs keep the Ponytail plugin", () => {
+    expect(planSpawn(dev, brief, { vaultDir: "V" }).args).not.toContain("--settings");
+    const p = planSpawn(investigador, brief, { vaultDir: "V" });
+    expect(JSON.parse(p.args[p.args.indexOf("--settings") + 1])).toEqual({ enabledPlugins: { "ponytail@ponytail": false } });
+  });
+
   it("refuses a session without a HAT", () => {
     expect(() => planSpawn(undefined, brief, { vaultDir: "V" })).toThrow(SpawnRefused);
   });

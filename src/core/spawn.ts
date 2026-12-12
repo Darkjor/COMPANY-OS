@@ -36,6 +36,10 @@ export const DENIED_COMMANDS = [
   "Bash(npx supabase db reset *)",
 ];
 
+/** HATs that get the Ponytail plugin (simplest-code ruleset); every other spawned HAT runs with it disabled. */
+export const PONYTAIL_HATS = ["dev-frontend", "dev-backend"];
+const PONYTAIL_OFF = JSON.stringify({ enabledPlugins: { "ponytail@ponytail": false } });
+
 export interface SpawnPlan {
   args: string[];
   model: string;
@@ -83,6 +87,7 @@ export function planSpawn(hat: Hat | undefined, brief: string, opts: SpawnOption
       ...(bash ? ["--disallowedTools", ...DENIED_COMMANDS] : []),
       "--permission-mode", "acceptEdits",
       "--output-format", "text",
+      ...(PONYTAIL_HATS.includes(hat.name) ? [] : ["--settings", PONYTAIL_OFF]),
     ],
   };
 }
