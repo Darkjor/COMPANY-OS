@@ -311,6 +311,10 @@ Roles de agente definidos en el vault (`_empresa/hats/*.md`, formato de subagent
 `npm run hats` instala los HATs del vault en `~/.claude/agents/` (nunca sobrescribe un agente
 escrito a mano: solo los que llevan la marca `company-os:hat`). `npm run hats -- list` los muestra.
 
+Los textos comunes a todos los HATs viven como skills (`skills/` → `_empresa/skills/` →
+`~/.claude/skills/`, `src/core/skills.ts`) y cada HAT los precarga con `skills: [...]`. La línea
+`Tope de llamadas a herramientas: N` se queda en cada HAT porque `hatToolCaps` la lee de ahí.
+
 El observador lee el mapa HAT → departamento: un subagente cuyo `agentType` es un HAT se sienta en
 la estación de ese departamento (con sombrero), aunque su sesión padre sea de otro departamento.
 Los subagentes sin HAT siguen dibujándose como drones junto a su agente principal.
@@ -321,7 +325,7 @@ El hook HTTP `PreToolUse` responde con `permissionDecision: "deny"` cuando un su
 (`src/core/caps.ts`): cuenta sus `PreToolUse` en `hook_events`; el tope sale de `Tope: N llamadas` al
 inicio del prompt del Agent o, si no, del HAT. A 5 del final avisa por `additionalContext`; pasado el
 tope deja 5 Write/Edit y nunca niega `SubagentHandback`. La sesión principal no se limita. Respaldo
-nativo: `maxTurns` en el frontmatter del HAT (`npm run hats` copia `maxTurns`, `effort`,
+nativo: `maxTurns` en el frontmatter del HAT (`npm run hats` copia `maxTurns`, `effort`, `skills`,
 `omitClaudeMd` y `disallowedTools`).
 
 ## 11. Privacidad y seguridad

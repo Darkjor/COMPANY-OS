@@ -25,7 +25,7 @@ export interface Hat {
 export const MANAGED_MARKER = "<!-- company-os:hat";
 
 /** Extra subagent frontmatter keys Claude Code understands (code.claude.com/docs/en/sub-agents), lowercase → canonical. */
-const AGENT_KEYS = new Map(["maxTurns", "effort", "omitClaudeMd", "disallowedTools"].map((k) => [k.toLowerCase(), k]));
+const AGENT_KEYS = new Map(["maxTurns", "effort", "omitClaudeMd", "disallowedTools", "skills"].map((k) => [k.toLowerCase(), k]));
 
 const FM = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/;
 

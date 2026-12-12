@@ -24,7 +24,7 @@ Markdown.
 git clone https://github.com/Darkjor/COMPANY-OS.git
 cd COMPANY-OS
 npm install
-npm run hats            # crea el vault ~/COMPANY OS/_empresa/hats e instala los HATs en ~/.claude/agents
+npm run hats            # crea _empresa/hats y _empresa/skills en el vault e instala HATs (~/.claude/agents) y skills (~/.claude/skills)
 npm run hooks -- install  # agrega los hooks de Company OS a ~/.claude/settings.json (hace respaldo)
 npm start               # compila la web y levanta el servidor
 ```
@@ -58,9 +58,20 @@ Si editas un HAT en el vault, vuelve a correr `npm run hats` para actualizarlo e
 
 ### Ojo: ruta del vault en los HATs
 
-Los archivos de `hats/` traen escrita la ruta `C:\Users\Perez\COMPANY OS`. Después de
-`npm run hats`, edita los HATs en `~/COMPANY OS/_empresa/hats/`, cambia esa ruta por la tuya y
-corre `npm run hats` otra vez.
+La ruta del vault ya no va escrita en los HATs: vive en el skill `vault-convenciones`, y
+`npm run hats` la llena con tu ruta real (`COMPANY_OS_VAULT` o `~/COMPANY OS`).
+
+### Skills compartidos
+
+`skills/` trae los textos que antes se repetían en cada HAT: `presupuesto-agente` (tope, dudas y
+respuesta final) y `vault-convenciones` (dónde guardar). Cada HAT los precarga con
+`skills: [...]` en su frontmatter. `npm run hats` los siembra en `_empresa/skills/` y los instala en
+`~/.claude/skills/<nombre>/SKILL.md` (nunca pisa un skill escrito a mano). Si un HAT pide un skill
+que no existe, el comando lo avisa.
+
+**Si ya tenías el vault sembrado:** `npm run hats` no reemplaza los HATs que ya están en
+`_empresa/hats/`. Para usar las versiones nuevas, copia los de `hats/` del repo encima de los del
+vault (respalda antes los que hayas editado) y corre `npm run hats` otra vez.
 
 ## Reglas para Claude (recomendado)
 

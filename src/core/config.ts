@@ -17,6 +17,9 @@ export const PORT = Number(process.env.COMPANY_OS_PORT ?? 4747);
 /** Where HATs are installed as Claude Code user-level subagents (available in every project). */
 export const AGENTS_DIR = process.env.COMPANY_OS_AGENTS_DIR ?? join(homedir(), ".claude", "agents");
 
+/** Where shared skills are installed as Claude Code user-level skills (`<dir>/<name>/SKILL.md`). */
+export const SKILLS_DIR = process.env.COMPANY_OS_SKILLS_DIR ?? join(homedir(), ".claude", "skills");
+
 /** Status thresholds (ms). */
 export const WORKING_WINDOW_MS = 60_000;
 export const IDLE_AFTER_MS = 10 * 60_000;
