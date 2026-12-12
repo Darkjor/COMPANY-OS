@@ -51,3 +51,11 @@ describe("planSpawn", () => {
     expect(() => planSpawn(investigador, "hola", { vaultDir: "V" })).toThrow(/brief/);
   });
 });
+
+it("añade el texto de los skills al system prompt (--agent no los precarga)", () => {
+  const hat = parseHat("---\nname: x\ndescription: d\n---\ncuerpo", "x.md")!;
+  const brief = "## Objetivo\nProbar.\n## Contexto\nNinguno en particular, es una prueba.\n## Entregable\nNada.";
+  const { args } = planSpawn(hat, brief, { vaultDir: "/v", skillsText: "REGLAS" });
+  expect(args[args.indexOf("--append-system-prompt") + 1]).toBe("REGLAS");
+  expect(planSpawn(hat, brief, { vaultDir: "/v" }).args).not.toContain("--append-system-prompt");
+});

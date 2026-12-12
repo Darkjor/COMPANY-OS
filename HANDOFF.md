@@ -39,3 +39,7 @@ En la máquina del dueño se revisa y se une con `git fetch` + `git merge origin
 - Para traerlo: `git fetch` + `git merge origin/hats/skills-compartidos`; luego respaldar
   `_empresa/hats/`, copiar encima los `hats/` del repo y correr `npm run hats`.
 - Decisión 12 dic: los HATs de desarrollo siguen cargando CLAUDE.md (sin `omitClaudeMd`), porque ese campo también les quitaría el CLAUDE.md de cada proyecto.
+
+**12 dic, máquina del dueño:** rama unida a `main` con `npm test` completo en Node 24 (194 de 194).
+Corregido al unir: `claude --agent` no precarga `skills:` (los subagentes sí), así que `npm run spawn`
+pasa el texto de los skills con `--append-system-prompt`.

@@ -1,9 +1,10 @@
 import { spawn } from "node:child_process";
 import { createWriteStream, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { VAULT_DIR } from "./config.ts";
+import { SKILLS_DIR, VAULT_DIR } from "./config.ts";
 import { loadHats } from "./hats.ts";
 import { log } from "./log.ts";
+import { hatSkills, loadSkills } from "./skills.ts";
 import { SpawnRefused, findClaudeBinary, planSpawn } from "./spawn.ts";
 
 // Uso: npm run spawn -- <hat> <brief.md> [--model sonnet|opus] [--cwd <dir>] [--sin-bash]
@@ -27,9 +28,14 @@ if (!existsSync(briefPath)) {
 }
 
 const hats = loadHats(join(VAULT_DIR, "_empresa", "hats"));
+const hat = hats.find((h) => h.name === hatName);
+const wanted = hat ? hatSkills(hat) : [];
+const skills = loadSkills(SKILLS_DIR).filter((s) => wanted.includes(s.name));
+if (skills.length < wanted.length) log.warn("faltan skills del HAT: corre `npm run hats`");
 let plan;
 try {
-  plan = planSpawn(hats.find((h) => h.name === hatName), readFileSync(briefPath, "utf8"), { model, vaultDir: VAULT_DIR, noBash });
+  const skillsText = skills.map((s) => s.body).join("\n\n");
+  plan = planSpawn(hat, readFileSync(briefPath, "utf8"), { model, vaultDir: VAULT_DIR, noBash, skillsText });
 } catch (err) {
   if (err instanceof SpawnRefused) {
     log.error(`lanzamiento rechazado: ${err.message}. HATs disponibles: ${hats.map((h) => h.name).join(", ")}`);

@@ -13,6 +13,8 @@ export interface SpawnOptions {
   vaultDir: string;
   /** Dev HATs work like a senior dev (Bash allowed, no prompts); this turns Bash off for one run. */
   noBash?: boolean;
+  /** Bodies of the HAT's `skills:`. `claude --agent` does not preload them (only subagents do; checked with 2.1.346). */
+  skillsText?: string;
 }
 
 /**
@@ -82,6 +84,7 @@ export function planSpawn(hat: Hat | undefined, brief: string, opts: SpawnOption
       "-p", brief,
       "--agent", hat.name,
       "--model", model,
+      ...(opts.skillsText ? ["--append-system-prompt", opts.skillsText] : []),
       "--add-dir", opts.vaultDir,
       "--allowedTools", tools.join(" "),
       ...(bash ? ["--disallowedTools", ...DENIED_COMMANDS] : []),
