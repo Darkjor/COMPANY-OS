@@ -25,3 +25,16 @@ Este repo es público: no agregues nombres de clientes, datos personales ni clav
 
 Sube a una rama `claude/<tema>` (no a `main`), actualiza este archivo con qué cambiaste y qué probaste.
 En la máquina del dueño se revisa y se une con `git fetch` + `git merge origin/claude/<tema>`.
+
+## Rama `hats/skills-compartidos` (PR #1, borrador)
+
+- Qué cambió: el texto repetido de los HATs (presupuesto, dónde guardar) pasó a dos skills,
+  `skills/presupuesto-agente` y `skills/vault-convenciones`, que cada HAT precarga con `skills:` en su
+  frontmatter. `npm run hats` ahora también instala esos skills en `~/.claude/skills` y avisa si un HAT
+  pide uno que no existe. Los 10 HATs del repo se reescribieron con los mismos topes.
+- Ya trae `main` (Ponytail solo en devs, este handoff y `docs/ENTORNO.md`) unido, sin conflictos.
+- Qué se probó en la nube (Node 22): `npm run typecheck` pasa; pruebas de hats, skills, spawn y caps,
+  24 de 24. Falta correr `npm test` completo con Node 24 en la máquina del dueño.
+- `ceo-mentor` vive en el vault pero no en `hats/` del repo, así que no se reescribió.
+- Para traerlo: `git fetch` + `git merge origin/hats/skills-compartidos`; luego respaldar
+  `_empresa/hats/`, copiar encima los `hats/` del repo y correr `npm run hats`.
