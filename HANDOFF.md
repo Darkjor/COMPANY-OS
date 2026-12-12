@@ -9,6 +9,8 @@ Para la sesión de Claude que retome este repo desde fuera de la máquina del du
 - Node 24+. Verificar: `npm run typecheck` y `npm test` (189 pruebas pasando al subir).
 - Último cambio: en `npm run spawn`, solo `dev-frontend` y `dev-backend` llevan el plugin Ponytail (`src/core/spawn.ts`).
 
+Herramientas, skills y reglas globales: [docs/ENTORNO.md](docs/ENTORNO.md).
+
 ## Otras ramas sin unir a `main`
 
 - `research/agent-map`: investigación sobre el agent map de Anthropic.
