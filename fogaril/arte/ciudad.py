@@ -153,9 +153,9 @@ def suelo_mat(frio=False):
     fs = q.rampa(q.mat("ADD", at("solar"), q.mat("MULTIPLY", q.mat("SUBTRACT", n2, 0.5), 1.0)), (0.45, 0.0), (0.72, 1.0))
     if frio:
         # tierra anegada: limo oscuro, verdín y sal
-        hierba = q.mez(q.rampa(n1, (0.30, 0.0), (0.68, 1.0)), hexc("#33413c"), hexc("#4c5a4c"))
+        hierba = q.mez(q.rampa(n1, (0.30, 0.0), (0.68, 1.0)), hexc("#36473d"), hexc("#66755c"))
         hierba = q.mez(q.rampa(n3, (0.40, 0.0), (0.66, 1.0)), q.mez(1.0, hierba, (0.5, 0.55, 0.55), "MULTIPLY"), hierba)
-        tierra = q.mez(q.rampa(n2, (0.3, 0.0), (0.7, 1.0)), hexc("#38383a"), hexc("#565550"))
+        tierra = q.mez(q.rampa(n2, (0.3, 0.0), (0.7, 1.0)), hexc("#46413a"), hexc("#7d7566"))
         roca_ = q.mez(1.0, roca_, (0.62, 0.74, 0.74), "MULTIPLY")
     col = q.mez(q.mat("MULTIPLY", fs, 0.75), hierba, tierra)
     col = q.mez(fc, col, tierra)

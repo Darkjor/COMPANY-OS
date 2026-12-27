@@ -700,84 +700,152 @@ def minotauro():
 
 
 # ---------------------------------------------------------------- gólem
-def golem():
-    f = Fig("golem")
-    for b, p, h in (("hips", "root", (0, 0, 0.92)), ("chest", "hips", (0, 0, 1.12)), ("head", "chest", (0, -0.26, 1.80))):
-        f.bone(b, p, h)
-    f.bone("aU.L", "chest", (0.60, 0, 1.66), True)
-    f.bone("aF.L", "aU.L", (0.80, 0.02, 1.16), True)
-    f.bone("h.L", "aF.L", (0.86, -0.10, 0.70), True)
-    f.bone("lU.L", "hips", (0.27, 0, 0.84), True)
-    f.bone("lL.L", "lU.L", (0.30, -0.02, 0.46), True)
-    f.bone("ft.L", "lL.L", (0.32, 0.0, 0.14), True)
-    f.a = f.z = 1
-    f.face = ((0, -0.30, 1.86), 1.15)
-    TON = [hexc(c) for c in ("#6a665f", "#59554f", "#7a756c", "#4e4b48", "#6f6a62")]
-    CIMA, MUSGO = hexc("#9a9488"), hexc("#4c5a2a")
-    n = [0]
-    r = f.part("piedra", "roca", TON[0], k=0.006, bone="chest", h=0.0135)
+def _piedra(r, c, semi, bone, seed, R=None, col=None, caras=15, k=0.010, desgaste=0.10):
+    """Peñasco: intersección de planos rotos al azar alrededor de un elipsoide. Queda con caras y aristas de roca partida."""
+    g = np.random.default_rng(seed)
+    i = np.arange(caras) + 0.5
+    fi, th = np.arccos(1 - 2 * i / caras), math.pi * (1 + 5 ** 0.5) * i + g.random() * 6
+    N_ = np.column_stack([np.cos(th) * np.sin(fi), np.sin(th) * np.sin(fi), np.cos(fi)]) + g.normal(0, 0.16, (caras, 3))
+    N_ /= np.linalg.norm(N_, axis=1, keepdims=True)
+    semi = np.asarray(semi, float)
+    H = np.linalg.norm(N_ * semi, axis=1) * (1 - desgaste * g.random(caras) - 0.12)
+    # esquinas saltadas: planos extra que muerden las puntas
+    M_ = g.normal(size=(9, 3))
+    M_ /= np.linalg.norm(M_, axis=1, keepdims=True)
+    N_ = np.vstack([N_, M_]).astype(np.float32)
+    H = np.concatenate([H, np.linalg.norm(M_ * semi, axis=1) * (0.95 - 0.10 * g.random(9))]).astype(np.float32)
+    c = np.asarray(c, np.float32)
+    R = rot(*(g.uniform(-16, 16, 3))) if R is None else R
 
-    def col6(a, b, R0, bone, tono=None, k=0.006, turn=None):
+    def f(P):
+        q = (P - c) @ R
+        d = np.full(len(q), -9.0, np.float32)
+        for n, h in zip(N_, H):
+            x = q @ n - h
+            e = np.maximum(k - np.abs(d - x), 0) / k
+            d = np.maximum(d, x) + e * e * k * 0.25
+        return d
+    e = np.full(3, semi.max() * 1.05)
+    r._add(f, c - e, c + e, dict(bone=bone, col=col, k=0.004))
+
+
+def golem():
+    """Gólem: peñascos de basalto que se sostienen con la lumbre que llevan dentro."""
+    f = Fig("golem")
+    for b, p, h in (("hips", "root", (0, 0, 0.92)), ("chest", "hips", (0, 0, 1.12)), ("head", "chest", (0, -0.30, 1.84))):
+        f.bone(b, p, h)
+    f.bone("aU.L", "chest", (0.66, 0, 1.72), True)
+    f.bone("aF.L", "aU.L", (0.90, 0.04, 1.20), True)
+    f.bone("h.L", "aF.L", (0.98, -0.12, 0.66), True)
+    f.bone("lU.L", "hips", (0.29, 0, 0.84), True)
+    f.bone("lL.L", "lU.L", (0.33, -0.03, 0.46), True)
+    f.bone("ft.L", "lL.L", (0.35, 0.0, 0.14), True)
+    f.a = f.z = 1
+    f.face = ((0, -0.34, 1.90), 1.15)
+    TON = [np.asarray(hexc(c), np.float32) for c in ("#4a4846", "#3e3d3f", "#57534e", "#35363a", "#4d4a44")]
+    CLARA, MUSGO, MUSGO2, LIQ = (np.asarray(hexc(c), np.float32) for c in ("#8d877b", "#38431c", "#6b7433", "#a77f3c"))
+    n = [11]
+
+    def tono(P, i, musgo=1.0):
+        c = np.tile(TON[i % 5], (len(P), 1))
+        c = mixc(c, CLARA, 0.42 * step(fbm(P, 3.1, 40 + i, 4), 0.02, 0.42))
+        c = c * (1 + 0.30 * fbm(P, 16, 9, 3))[:, None]
+        q = fbm(P, 3.6, 71, 4)
+        # musgo donde se junta el agua: hombros, lomo y lo que mira arriba
+        m = step(q + (P[:, 2] - 1.86) * 0.95 + np.clip(P[:, 1], -0.5, 0.6) * 0.45, 0.06, 0.30) * musgo
+        c = mixc(c, mixc(np.tile(MUSGO, (len(P), 1)), MUSGO2, step(fbm(P, 22, 5, 3), 0.0, 0.4)), 0.92 * m)
+        return mixc(c, LIQ, 0.55 * step(fbm(P, 9, 23, 3), 0.40, 0.52) * (1 - m))
+    r = f.part("piedra", "roca", TON[0], k=0.004, bone="chest", h=0.0125)
+
+    def pena(c, semi, bone, giro=None, caras=15, musgo=1.0, desgaste=0.10):
         i = n[0]
         n[0] += 1
-        c = TON[(i * 7 + 3) % 5] if tono is None else tono
-        a, b = np.asarray(a, float), np.asarray(b, float)
-        w = ((b - a) / np.linalg.norm(b - a)).astype(np.float32)
-
-        def pinta(P, b=b.astype(np.float32), w=w, c=c):
-            o = mixc(liso(c, len(P)), np.asarray(CIMA, np.float32), step((P - b) @ w, -0.035, -0.004) * 0.75)
-            return mixc(o, np.asarray(MUSGO, np.float32), 0.85 * step(noise(P, 5, 3) + (P[:, 2] - 1.75) * 0.9, 0.05, 0.35))
-        r.cyl(a, b, R0, R0 * 0.985, r=0.018, sides=6, turn=(i % 5) * 0.09 if turn is None else turn, bone=bone, k=k, col=pinta)
-    for (x, y, z0, z1) in ((-0.30, -0.02, 1.02, 1.80), (0.30, -0.02, 1.00, 1.74), (-0.155, 0.22, 0.98, 1.98), (0.155, 0.22, 0.98, 2.10), (0.0, 0.0, 0.98, 1.92), (-0.43, 0.20, 1.20, 1.86), (0.43, 0.20, 1.18, 1.94), (-0.15, -0.23, 1.55, 1.78), (0.15, -0.23, 1.58, 1.74), (-0.15, -0.23, 0.98, 1.20), (0.15, -0.23, 0.96, 1.16), (0, 0.40, 1.10, 1.80), (-0.30, 0.38, 1.15, 1.70), (0.30, 0.38, 1.12, 1.82)):
-        col6((x, y, z0), (x * 1.03, y, z1), 0.158, "chest")
-    for (x, y, z0, z1) in ((0, -0.05, 0.74, 1.02), (-0.24, 0.0, 0.78, 1.04), (0.24, 0.0, 0.76, 1.02), (0, 0.2, 0.80, 1.05)):
-        col6((x, y, z0), (x, y, z1), 0.165, "hips")
+        _piedra(r, c, semi, bone, i, None if giro is None else rot(*giro), lambda P, i=i: tono(P, i, musgo), caras, desgaste=desgaste)
+    # torso: dos placas de pecho partidas al centro, vientre de lajas y una joroba de peñascos
+    for s in (1, -1):
+        pena((0.27 * s, -0.20, 1.62), (0.285, 0.24, 0.27), "chest", (6, -6 * s, 12 * s), 13)
+        pena((0.40 * s, 0.10, 1.62), (0.30, 0.34, 0.33), "chest", (0, 10 * s, 0), 14)
+        pena((0.21 * s, -0.17, 1.27), (0.215, 0.21, 0.135), "chest", (0, 5 * s, 8 * s), 12)
+        pena((0.35 * s, 0.05, 1.27), (0.19, 0.27, 0.18), "chest", None, 12)
+        pena((0.24 * s, 0.30, 1.90), (0.29, 0.30, 0.27), "chest", (14, 12 * s, 0), 14)
+        pena((0.15 * s, -0.06, 0.94), (0.23, 0.26, 0.17), "hips", (0, 8 * s, 0), 12)
+    pena((0.02, 0.36, 1.52), (0.36, 0.25, 0.40), "chest", None, 15)
+    pena((-0.05, 0.36, 2.08), (0.25, 0.24, 0.20), "chest", (18, 0, 20), 12)
+    pena((0.0, 0.20, 1.12), (0.30, 0.24, 0.26), "chest", None, 12)
     for s, L in ((1, "L"), (-1, "R")):
-        for (x, y, z, l, R1) in ((0.60, 0.0, 1.66, 0.42, 0.170), (0.72, -0.14, 1.60, 0.27, 0.13), (0.72, 0.14, 1.60, 0.35, 0.135), (0.84, 0.0, 1.52, 0.22, 0.12)):
-            d = V(0.45 * s, 0, 0.9) * l
-            c = V(x * s, y, z)
-            col6(c - d * 0.55, c + d * (0.62 if s > 0 else 0.5), R1, "aU." + L)
         S, E, H = J(f, "aU." + L), J(f, "aF." + L), J(f, "h." + L)
-        col6(E + (S - E) * 0.9, E + (S - E) * -0.02, 0.135, "aU." + L)
-        r.ell(E, 0.125, bone="aF." + L, col=TON[3])
-        for (dx, dy, R1, t0, t1) in ((0, 0, 0.165, -0.02, 1.0), (0.12 * s, 0.05, 0.12, 0.12, 1.02), (-0.03 * s, 0.13, 0.12, 0.05, 0.92), (0.05 * s, -0.12, 0.115, 0.18, 0.96)):
-            o = V(dx, dy, 0)
-            col6(E + (H - E) * t0 + o, E + (H - E) * t1 + o, R1, "aF." + L)
-        for (dx, dy, l, R1) in ((0, 0, 0.36, 0.145), (0.13 * s, 0.05, 0.28, 0.115), (-0.12 * s, 0.05, 0.27, 0.11), (0.02 * s, -0.135, 0.30, 0.115), (0.03 * s, 0.17, 0.25, 0.11)):
-            c = H + V(dx, dy, 0.02)
-            col6(c, c + V(0.02 * s, -0.02, -l), R1, "h." + L)
+        g = 1.0 if s > 0 else 0.88
+        pena(S + V(0.05 * s, 0.02, 0.09), (0.34 * g, 0.36 * g, 0.29 * g), "aU." + L, (0, 20 * s, 10 * s), 16)
+        pena(S + V(0.18 * s, -0.17, 0.02), (0.17, 0.15, 0.17), "aU." + L, None, 11)
+        pena(S + V(0.16 * s, 0.22, 0.16), (0.16, 0.17, 0.14), "aU." + L, None, 11)
+        pena(S + (E - S) * 0.62, (0.185, 0.20, 0.26), "aU." + L, (0, 24 * s, 0), 13, 0.6)
+        ax = H - E
+        for (dx, dy, t, a, b, l) in ((0.02, 0.0, 0.34, 0.225, 0.235, 0.29), (0.10, 0.07, 0.72, 0.185, 0.19, 0.22), (-0.09, -0.04, 0.74, 0.165, 0.18, 0.21), (0.13, -0.12, 0.40, 0.13, 0.12, 0.20)):
+            pena(E + ax * t + V(dx * s, dy, 0), (a, b, l), "aF." + L, (-12, 8 * s, 0), 13, 0.5)
+        pena(H + V(0.02 * s, 0.02, -0.07), (0.20, 0.17, 0.155), "h." + L, None, 13, 0.0)
+        for j, (dx, dy) in enumerate(((0.155, -0.02), (0.075, -0.115), (-0.035, -0.135), (-0.125, -0.085))):
+            pena(H + V(dx * s, dy, -0.215), (0.066, 0.068, 0.095), "h." + L, (8, 0, 0), 11, 0.0)
+            pena(H + V(dx * s * 0.86, dy * 0.80 + 0.012, -0.345), (0.058, 0.060, 0.075), "h." + L, (-16, 0, 0), 11, 0.0)
+        pena(H + V(-0.165 * s, -0.10, -0.12), (0.070, 0.105, 0.075), "h." + L, (0, 0, 24 * s), 11, 0.0)
         U, K, A = J(f, "lU." + L), J(f, "lL." + L), J(f, "ft." + L)
-        col6(K + V(0, 0, -0.02), U + V(0, 0, 0.05), 0.150, "lU." + L)
-        r.ell(K, 0.13, bone="lL." + L, col=TON[1])
-        for (dx, dy, R1, t) in ((0, 0.02, 0.165, 0.0), (0.12 * s, -0.04, 0.115, 0.07), (-0.10 * s, -0.09, 0.11, 0.04)):
-            col6(A + V(dx, dy, -0.02), K + V(dx, dy, 0.02 - t), R1, "lL." + L)
-        for (dx, dy, h, R1) in ((0, 0.04, 0.17, 0.18), (0.10 * s, -0.17, 0.13, 0.115), (-0.08 * s, -0.19, 0.15, 0.115), (0.0, -0.26, 0.10, 0.10)):
-            col6(V(A[0] + dx, A[1] + dy, 0), V(A[0] + dx, A[1] + dy, h), R1, "ft." + L)
-    C = V(0, -0.33, 1.86)
-    col6(C + V(0, 0.06, -0.16), C + V(0, 0.03, 0.22), 0.185, "head", TON[2], turn=0.0)
-    col6(C + V(-0.05, 0.16, -0.06), C + V(-0.05, 0.15, 0.32), 0.115, "head", TON[1])
-    r.box(C + V(0, -0.12, 0.085), (0.190, 0.080, 0.040), 0.018, rot(-14, 0, 0), bone="head", col=TON[4], k=0.02)
-    r.box(C + V(0, -0.105, -0.115), (0.145, 0.085, 0.070), 0.022, rot(8, 0, 0), bone="head", col=TON[0], k=0.02)
-    r.ell(C + V(0.078, -0.165, 0.006), (0.056, 0.06, 0.034), rot(0, 14, 0), op="s", k=0.012, bone="head", mir=True)
-    r.rough(0.013, 9, 21, 3)
-    r.cyl((0, -0.60, 1.375), (0, -0.05, 1.375), 0.155, 0.155, r=0.0, sides=6, op="s", k=0.02, turn=math.pi / 6)
-    e = f.part("ascua", "brillo", lambda P: mixc(liso(hexc("#c22a06"), len(P)), np.asarray(hexc("#ffb040"), np.float32), step(fbm(P, 11, 3), -0.05, 0.35)), k=0.02, bone="chest", glow=1.5, h=0.012)
-    e.ell((0, -0.13, 1.375), (0.15, 0.10, 0.15)).rough(0.03, 9, 8)
-    o = f.part("ojos", "brillo", hexc("#ff9a2a"), k=0, bone="head", glow=2.4, h=0.0085)
-    o.ell(C + V(0.078, -0.130, 0.004), (0.042, 0.022, 0.022), rot(0, 14, 0), mir=True)
-    # herrajes y cadenas
-    q = f.part("herrajes", "metal", ACERO2, k=0.004, bone="chest", h=0.0110)
+        pena(U + (K - U) * 0.42 + V(0.02 * s, 0, 0), (0.205, 0.225, 0.26), "lU." + L, None, 13, 0.0)
+        pena(K + V(0.0, -0.13, 0.0), (0.135, 0.095, 0.120), "lL." + L, None, 11, 0.0)
+        pena(K + (A - K) * 0.55 + V(0, 0.03, 0), (0.200, 0.205, 0.225), "lL." + L, None, 14, 0.0)
+        pena(K + (A - K) * 0.72 + V(0.10 * s, -0.10, 0), (0.105, 0.110, 0.15), "lL." + L, None, 11, 0.0)
+        pena(A + V(0.0, 0.02, -0.035), (0.235, 0.250, 0.115), "ft." + L, (0, 0, 0), 13, 0.0)
+        for (dx, dy) in ((0.10, -0.215), (-0.055, -0.235)):
+            pena(A + V(dx * s, dy, -0.065), (0.092, 0.110, 0.078), "ft." + L, (0, 0, 0), 11, 0.0)
+    g_ = np.random.default_rng(5)
+    for _ in range(46):
+        a_, z_ = g_.random() * 6.283, g_.uniform(1.02, 1.95)
+        w_ = 0.36 + 0.16 * math.sin((z_ - 1.0) * 2.6)
+        t_ = g_.uniform(0.035, 0.075)
+        pena((w_ * math.cos(a_), w_ * 0.80 * math.sin(a_) + 0.05, z_), (t_, t_ * 0.9, t_ * 0.8), "chest", None, 9, 0.6)
+    # cabeza chica y hundida entre los hombros: ceño de laja, cuencas hondas y quijada
+    C = V(0, -0.36, 1.90)
+    pena(C + V(0, 0.09, 0.05), (0.195, 0.205, 0.185), "head", (0, 0, 0), 14, 0.8)
+    pena(C + V(0, -0.055, 0.105), (0.200, 0.120, 0.060), "head", (-16, 0, 0), 12, 0.7)
+    pena(C + V(0, -0.045, -0.125), (0.150, 0.130, 0.080), "head", (10, 0, 0), 12, 0.0)
+    pena(C + V(0, -0.105, 0.005), (0.045, 0.060, 0.080), "head", (-8, 0, 0), 10, 0.0)
+    for s in (1, -1):
+        pena(C + V(0.130 * s, -0.045, -0.030), (0.065, 0.085, 0.070), "head", (0, 0, 14 * s), 10, 0.0)
+        pena(C + V(0.10 * s, 0.13, 0.20), (0.085, 0.10, 0.10), "head", (0, 14 * s, 0), 10, 1.0)
+    r.rough(0.009, 7, 21, 4)
+    r.rough(-0.008, 3.4, 5, 4, True)
+    r.rough(0.0045, 24, 31, 3, True)
+    r.ell(C + V(0.073, -0.135, 0.030), (0.050, 0.075, 0.030), rot(0, 12, 0), op="s", k=0.010, bone="head", mir=True)
+
+    # la lumbre: un corazón de brasa que asoma por las juntas y se apaga hacia manos y pies
+    def lava(P):
+        q = fbm(P, 9, 3, 4)
+        return mixc(mixc(liso(hexc("#5a0d02"), len(P)), np.asarray(hexc("#e2420a"), np.float32), step(q, -0.25, 0.15)), np.asarray(hexc("#ff9a2e"), np.float32), step(q, 0.12, 0.42))
+    e = f.part("ascua", "brillo", lava, k=0.03, bone="chest", glow=1.35, h=0.0125)
+    e.ell((0, -0.10, 1.60), (0.36, 0.23, 0.30))
+    e.ell((0, 0.02, 1.30), (0.34, 0.22, 0.22))
+    e.ell((0, -0.02, 1.02), (0.22, 0.17, 0.18), bone="hips")
+    e.ell((0, -0.05, 1.86), (0.17, 0.20, 0.11))
+    for L in "LR":
+        S, E, H = J(f, "aU." + L), J(f, "aF." + L), J(f, "h." + L)
+        e.cap(S, S + (E - S) * 0.95, 0.125, 0.115, bone="aU." + L, glow=1.0)
+        e.cap(E, E + (H - E) * 0.8, 0.120, 0.085, bone="aF." + L, glow=0.75)
+        U, K, A = J(f, "lU." + L), J(f, "lL." + L), J(f, "ft." + L)
+        e.cap(U, K, 0.115, 0.10, bone="lU." + L, glow=0.65)
+        e.cap(K, A + V(0, 0, 0.05), 0.095, 0.075, bone="lL." + L, glow=0.5)
+    e.rough(0.012, 12, 8)
+    o = f.part("ojos", "brillo", hexc("#ffb03a"), k=0, bone="head", glow=5.0, h=0.0085)
+    o.ell(C + V(0.073, -0.100, 0.028), (0.036, 0.022, 0.017), rot(0, 12, 0), mir=True)
+    # hierros de la Guarda: grilletes en los antebrazos y la cadena que cruza el pecho
+    q = f.part("herrajes", "metal", ACERO2, k=0.004, bone="chest", h=0.0105)
     for L in "LR":
         E, H = J(f, "aF." + L), J(f, "h." + L)
         s = 1 if L == "L" else -1
-        for t0 in (0.30, 0.78):
-            q.rev([(0.232, -0.035), (0.258, -0.035), (0.258, 0.035), (0.232, 0.035)], c=E + (H - E) * t0 + V(0.03 * s, 0.01, 0), M=aim(H - E), r=0.004, bone="aF." + L)
-    # estandarte de la Guarda
+        q.rev([(0.262, -0.050), (0.290, -0.050), (0.290, 0.050), (0.262, 0.050)], c=E + (H - E) * 0.55 + V(0.03 * s, 0.01, 0), M=aim(H - E), r=0.006, bone="aF." + L)
+    # jirón del estandarte
     ho = V(0, -0.42, 0.72)
-    b = f.part("estandarte", "tela", lambda P: mixc(heraldica(ho, 1.25)(P), np.asarray(ORO, np.float32), banda(np.abs(P[:, 0]), 0.150, 0.166, 0.003)), k=0.003, bone="hips", h=0.0110)
-    b.slab([(-0.18, 0.0), (0.18, 0.0), (0.18, -0.52), (0.09, -0.60), (0.0, -0.54), (-0.09, -0.62), (-0.18, -0.52)], c=(0, -0.345, 1.02), M=rot(-11, 0, 0) @ FR, t=0.022, r=0.004, bend=0.6)
-    q.cap((-0.22, -0.345, 1.03), (0.22, -0.345, 1.03), 0.024, bone="hips")
-    P = {"hips": (0, 0, 5), "chest": (8, 0, 6), "head": (-4, 0, -12), "aU.L": (-14, -6, 0), "aF.L": (-34, 0, 0), "aU.R": (12, 10, 0), "aF.R": (-20, 0, 0), "lU.L": (-10, 0, 8), "lL.L": (12, 0, 0), "lU.R": (8, 0, -8), "lL.R": (4, 0, 0), "ft.R": (-10, 0, 0)}
+    b = f.part("estandarte", "tela", lambda P: mixc(heraldica(ho, 1.25)(P), np.asarray(ORO, np.float32), banda(np.abs(P[:, 0]), 0.150, 0.166, 0.003)) * (0.62 + 0.38 * step(P[:, 2], 0.35, 0.95))[:, None], k=0.003, bone="hips", h=0.0110)
+    b.slab([(-0.18, 0.0), (0.18, 0.0), (0.185, -0.40), (0.12, -0.52), (0.07, -0.42), (0.01, -0.58), (-0.06, -0.47), (-0.10, -0.60), (-0.17, -0.44)], c=(0, -0.395, 1.00), M=rot(-9, 0, 0) @ FR, t=0.020, r=0.004, bend=0.6)
+    q.cap((-0.23, -0.385, 1.01), (0.23, -0.385, 1.01), 0.024, bone="hips")
+    P = {"hips": (0, 0, 5), "chest": (10, 0, 7), "head": (-6, 0, -14), "aU.L": (-16, -8, 0), "aF.L": (-30, 0, 0), "aU.R": (10, 10, 0), "aF.R": (-22, 0, 0), "lU.L": (-10, 0, 8), "lL.L": (12, 0, 0), "lU.R": (8, 0, -8), "lL.R": (4, 0, 0), "ft.R": (-10, 0, 0)}
     f.poses["retrato"] = P
     return f
 

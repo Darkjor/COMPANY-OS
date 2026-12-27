@@ -25,6 +25,14 @@ def fuera(x, y, m=0.0):
     return np.minimum(a, b)
 
 
+def orilla(x, y, w):
+    """Lo mismo, pero con contorno natural: la zona de pelea siempre queda adentro."""
+    X, Y = np.abs(x), np.abs(y)
+    a = ((X / 25.5) ** 4 + (Y / 43.5) ** 4) ** 0.25
+    b = ((X / 43.5) ** 4 + (Y / 25.5) ** 4) ** 0.25
+    return np.maximum((np.minimum(a, b) - 1) * 25 + 7.0 * w, fuera(x, y) - 14) * _suave(fuera(x, y), -0.5, 3.0) - 0.01
+
+
 def suelo(nombre, paso=0.28):
     R = LADO * 0.62
     xs = np.arange(-R, R + paso, paso)
@@ -46,7 +54,7 @@ def suelo(nombre, paso=0.28):
     else:
         cam = 0.8 * _suave(w + 0.3 * w2, -0.05, 0.3)
     cx, cy, cr = _celdas(x, y, 1.5)
-    dc = fuera(cx, cy, 5)
+    dc = orilla(cx, cy, fbm(np.column_stack([cx * 0.045, cy * 0.045, np.full_like(x, s * 0.21)]), 4))
     q = 0.5 + 0.5 * cresta(np.column_stack([cx * 0.07, cy * 0.07, np.full_like(x, s * 0.1)]), 4)
     sube = _suave(dc, 0, 14) * (0.35 + 0.9 * q)
     al = {"puerta": 5.0, "cumbre": 7.5, "campamento": 6.0, "garganta": 13.0}[nombre]
@@ -142,7 +150,7 @@ def puebla(k, nombre, alt):
             with k.en(x, y, alt(x, y), g.random() * 180, 1.8):
                 k.anillo("sillar", 1.0, 1.35, 0.5 + g.random(), 0, 0, -0.1, 14, 20, 200)
         for x, y in ((21.5, 16), (-21.5, 16), (21.5, -16), (-21.5, -16)):
-            bandera(k, x, y, alt(x, y), 5.0, 2.4, 1.3, "azul")
+            bandera(k, x, y, alt(x, y), 7.5, 4.2, 2.4, "azul")
     else:
         for i in range(90):
             x, y, z = lugar(1.0, 34)
@@ -184,7 +192,7 @@ def main(nombre, sal, px, tmp, muestras):
     if nombre in ("campamento", "garganta"):
         for o in bpy.data.objects:
             if o.type == "LIGHT" and o.data.type == "SUN":
-                o.data.energy, o.data.color = 2.6 if nombre == "campamento" else 1.6, (0.72, 0.92, 1.0)
+                o.data.energy, o.data.color = 4.3 if nombre == "campamento" else 2.5, (0.80, 0.94, 1.0)
     ajusta(muestras)
     im = dispara(os.path.join(tmp, nombre + ".png")).convert("RGB")
     im.save(os.path.join(sal, nombre + ".webp"), quality=78, method=6)

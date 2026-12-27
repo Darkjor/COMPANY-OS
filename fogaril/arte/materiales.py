@@ -140,8 +140,14 @@ def crea(kind):
         w.inputs["Scale"].default_value = 130
         w.inputs["Distortion"].default_value = 0.8
         M.l(M.o, w.inputs["Vector"])
-        b = M.bump(w.outputs["Fac"], 0.16, 0.0016)
-        b = M.bump(M.ruido(28 if kind == "tela" else 70, 7, 0.7), 0.30 if kind == "tela" else 0.85, 0.006, b)
+        w2 = M.n("TexWave", bands_direction="X")
+        w2.inputs["Scale"].default_value = 130
+        w2.inputs["Distortion"].default_value = 0.8
+        M.l(M.o, w2.inputs["Vector"])
+        b = M.bump(w.outputs["Fac"], 0.22, 0.0016)
+        b = M.bump(w2.outputs["Fac"], 0.22, 0.0016, b)
+        b = M.bump(M.ruido(28 if kind == "tela" else 70, 7, 0.7), 0.42 if kind == "tela" else 0.85, 0.006, b)
+        c = M.por(c, M.r(M.ruido(55, 6, 0.4), (0.34, 0.72), (0.66, 1.22)))
         M.pon(Roughness=rough, Sheen_Weight=0.12, Specular_IOR_Level=0.2)
         M.l(M.col, M.b.inputs["Sheen Tint"])
     elif kind == "cuero":

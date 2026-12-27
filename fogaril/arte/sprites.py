@@ -19,7 +19,7 @@ VISTAS = (180, 90, 0)
 U = {
     "porteador": ("tropas.porteador", 2.7, 96, 0.85, "pie"), "recluta": ("tropas.recluta", 2.7, 96, 0.85, "filo"), "arquero": ("tropas.arquero", 3.1, 110, 0.95, "arco"),
     "alabardero": ("tropas.alabardero", 4.0, 140, 1.15, "asta"), "caballero": ("tropas.caballero", 4.4, 148, 1.35, "caballo"), "mago": ("tropas.mago", 2.9, 104, 0.95, "baston"),
-    "minotauro": ("tropas.minotauro", 4.0, 144, 1.20, "bestia"), "aguila": ("tropas.jinete", 5.6, 184, 1.35, "vuelo"),
+    "minotauro": ("tropas.minotauro", 4.0, 144, 1.20, "bestia"), "golem": ("tropas.golem", 4.0, 160, 1.10, "bestia"), "aguila": ("tropas.jinete", 5.6, 184, 1.35, "vuelo"),
     "ahogado": ("brumarios.ahogado", 2.7, 96, 0.80, "garra"), "arponero": ("brumarios.arponero", 3.9, 136, 1.05, "arpon"), "sabueso": ("brumarios.sabueso", 2.9, 104, 0.65, "perro"),
     "hachero": ("brumarios.hachero", 3.0, 104, 0.95, "filo"), "nigromante": ("brumarios.nigromante", 3.0, 104, 0.95, "baston"), "gargola": ("brumarios.gargola", 4.2, 144, 1.20, "gargola"),
     "gigante": ("brumarios.gigante", 4.6, 168, 1.35, "bestia"), "sargazo": ("brumarios.sargazo", 3.4, 152, 1.05, "asta"), "farera": ("brumarios.farera", 3.4, 152, 1.10, "baston"), "anclas": ("brumarios.anclas", 3.6, 168, 1.10, "bestia"),

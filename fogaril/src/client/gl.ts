@@ -321,10 +321,34 @@ export class GL {
     if (!this.uni.has(n)) this.uni.set(n, this.g.getUniformLocation(this.mistP, n));
     return this.uni.get(n)!;
   }
-  /** Mar de Bruma a pantalla completa. over > 0 lo dibuja como velo encima de lo que ya hay. */
+  private fogs: ({ f: WebGLFramebuffer; t: Tex } | null)[] = [null, null];
+  /** Mar de Bruma a pantalla completa. over > 0 lo dibuja como velo encima de lo que ya hay.
+   *  Se calcula en chico y se estira: la niebla es suave y así corre en cualquier teléfono. */
   mist(time: number, hi: Color, lo: Color, lights: readonly [number, number, number, number][] = [], over = 0, z = this.z): void {
     this.flush();
     const g = this.g;
+    const w = Math.max(48, Math.ceil(this.W / 4));
+    const h = Math.max(48, Math.ceil(this.H / 4));
+    const n = over > 0 ? 1 : 0;
+    let b = this.fogs[n];
+    if (!b) b = this.fogs[n] = { f: g.createFramebuffer()!, t: this.blank() };
+    g.activeTexture(g.TEXTURE0);
+    this.slots[0] = null;
+    if (b.t.w !== w || b.t.h !== h) {
+      g.bindTexture(g.TEXTURE_2D, b.t.t);
+      g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, w, h, 0, g.RGBA, g.UNSIGNED_BYTE, null);
+      for (const k of [g.TEXTURE_MIN_FILTER, g.TEXTURE_MAG_FILTER]) g.texParameteri(g.TEXTURE_2D, k, g.LINEAR);
+      for (const k of [g.TEXTURE_WRAP_S, g.TEXTURE_WRAP_T]) g.texParameteri(g.TEXTURE_2D, k, g.CLAMP_TO_EDGE);
+      g.bindFramebuffer(g.FRAMEBUFFER, b.f);
+      g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, b.t.t, 0);
+      b.t.w = w;
+      b.t.h = h;
+      b.t.ok = true;
+    }
+    g.bindTexture(g.TEXTURE_2D, this.white.t);
+    g.bindFramebuffer(g.FRAMEBUFFER, b.f);
+    g.viewport(0, 0, w, h);
+    g.disable(g.BLEND);
     g.useProgram(this.mistP);
     g.uniform2f(this.u("s"), this.W, this.H);
     g.uniform2f(this.u("cam"), this.cx + (this.W / 2 - this.ox) / this.z, this.cy + (this.H / 2 - this.oy) / this.z);
@@ -338,6 +362,80 @@ export class GL {
     g.uniform1i(this.u("nL"), k);
     g.bindVertexArray(this.quadVao);
     g.drawArrays(g.TRIANGLE_STRIP, 0, 4);
-    this.draws++;
+    g.enable(g.BLEND);
+    g.bindFramebuffer(g.FRAMEBUFFER, null);
+    g.viewport(0, 0, this.cv.width, this.cv.height);
+    const { cx, cy, ox, oy } = this;
+    const zz = this.z;
+    this.screen();
+    this.draw(b.t, this.W / 2, this.H / 2, this.W, this.H, 0, 1, 1, 0);
+    this.flush();
+    this.cam(cx, cy, zz, ox, oy);
+  }
+
+  /* ------------------------------------------------------------------ letras */
+  private sheet: { c: CanvasRenderingContext2D; t: Tex; x: number; y: number; dirty: boolean } | null = null;
+  private glyphs = new Map<string, { x: number; w: number; y: number; a: number }>();
+  /** Letra con borde oscuro, guardada en una hoja común. bold usa la rotulada de los títulos. */
+  private glyph(ch: string, big: boolean): { x: number; w: number; y: number; a: number } {
+    const id = (big ? "*" : "") + ch;
+    const had = this.glyphs.get(id);
+    if (had) return had;
+    const S = 1024;
+    if (!this.sheet) {
+      const cv = document.createElement("canvas");
+      cv.width = cv.height = S;
+      this.sheet = { c: cv.getContext("2d", { willReadFrequently: true })!, t: this.blank(), x: 0, y: 0, dirty: true };
+    }
+    const q = this.sheet;
+    const c = q.c;
+    c.font = big ? '600 44px "Grenze Gotisch Variable", serif' : '650 40px "Asap Variable", sans-serif';
+    c.textBaseline = "alphabetic";
+    const a = c.measureText(ch).width;
+    const w = Math.ceil(a) + 14;
+    if (q.x + w > S) {
+      q.x = 0;
+      q.y += 62;
+    }
+    if (q.y + 62 > S) {
+      this.glyphs.clear();
+      c.clearRect(0, 0, S, S);
+      q.x = q.y = 0;
+    }
+    c.lineJoin = "round";
+    c.lineWidth = 9;
+    c.strokeStyle = "rgba(20,12,24,.92)";
+    c.strokeText(ch, q.x + 7, q.y + 45);
+    c.fillStyle = "#fff";
+    c.fillText(ch, q.x + 7, q.y + 45);
+    const o = { x: q.x, w, y: q.y, a };
+    this.glyphs.set(id, o);
+    q.x += w + 2;
+    q.dirty = true;
+    return o;
+  }
+  /** Texto dentro del lienzo, con el tamaño en unidades del mundo actual. (x, y) es la línea base. */
+  text(s: string, x: number, y: number, size: number, col: Color = [1, 1, 1], a = 1, align = 0.5, big = false): void {
+    const k = size / 40;
+    const l = [...s].map((ch) => this.glyph(ch, big));
+    const t = this.sheet?.t;
+    if (!t) return;
+    if (this.sheet!.dirty) {
+      this.flush();
+      this.upload(t, this.sheet!.c.canvas);
+      this.sheet!.dirty = false;
+    }
+    let X = x - l.reduce((q, o) => q + o.a, 0) * k * align;
+    for (const o of l) {
+      this.draw(t, X + (o.a / 2) * k, y - 14 * k, o.w * k, 62 * k, o.x / 1024, o.y / 1024, (o.x + o.w) / 1024, (o.y + 62) / 1024, a, col);
+      X += o.a * k;
+    }
+  }
+  /** Las fuentes llegan tarde: hay que volver a pintar las letras ya guardadas. */
+  fonts(): void {
+    this.glyphs.clear();
+    if (!this.sheet) return;
+    this.sheet.c.clearRect(0, 0, 1024, 1024);
+    this.sheet.x = this.sheet.y = 0;
   }
 }
