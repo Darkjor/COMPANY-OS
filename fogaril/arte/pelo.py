@@ -68,7 +68,8 @@ def mechon(P, N, dirf, L, pts=8, rizo=0.0, junta=0.35, nm=60, pega=0.5, seed=0, 
     return out
 
 
-def pelo_mat(col, canas=0.0, rough=0.35):
+def pelo_mat(col, canas=0.0, rough=0.35, ior=1.55, mate=0.0):
+    """mate: parte del pelo que no brilla. El negro la necesita, o la luz de atrás lo vuelve gris."""
     m = bpy.data.materials.new("pelo")
     m.use_nodes = True
     T = m.node_tree
@@ -76,6 +77,7 @@ def pelo_mat(col, canas=0.0, rough=0.35):
     h = T.nodes.new("ShaderNodeBsdfHairPrincipled")
     h.parametrization = "COLOR"
     h.inputs["Roughness"].default_value = rough
+    h.inputs["IOR"].default_value = ior
     h.inputs["Radial Roughness"].default_value = 0.45
     h.inputs["Random Roughness"].default_value = 0.2
     info = T.nodes.new("ShaderNodeHairInfo")
@@ -92,7 +94,15 @@ def pelo_mat(col, canas=0.0, rough=0.35):
         e[-1].color = (0.75, 0.72, 0.70, 1)
     T.links.new(info.outputs["Random"], r.inputs[0])
     T.links.new(r.outputs[0], h.inputs["Color"])
-    T.links.new(h.outputs[0], T.nodes["Material Output"].inputs["Surface"])
+    sal = h.outputs[0]
+    if mate:
+        d, x = T.nodes.new("ShaderNodeBsdfDiffuse"), T.nodes.new("ShaderNodeMixShader")
+        d.inputs["Color"].default_value = (*(c * 0.8), 1)
+        x.inputs[0].default_value = mate
+        T.links.new(sal, x.inputs[1])
+        T.links.new(d.outputs[0], x.inputs[2])
+        sal = x.outputs[0]
+    T.links.new(sal, T.nodes["Material Output"].inputs["Surface"])
     return m
 
 

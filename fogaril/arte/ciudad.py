@@ -16,7 +16,7 @@ from PIL import Image
 
 import kit
 from kit import *  # noqa: F403
-from taller import quiet, reset
+from taller import quiet, reset, tiras
 
 EL = 42.0
 SE, CE = math.sin(math.radians(EL)), math.cos(math.radians(EL))
@@ -310,8 +310,11 @@ def ajusta(muestras):
     return sc
 
 
-def dispara(ruta):
+def dispara(ruta, franjas=1):
     sc = bpy.context.scene
+    if franjas > 1:
+        tiras(ruta, franjas)
+        return Image.open(ruta).convert("RGBA")
     sc.render.filepath = ruta
     with quiet():
         bpy.ops.render.render(write_still=True)
@@ -326,7 +329,7 @@ def main_base(sal, px, tmp, muestras=48):
     camara_ciudad(px)
     sol()
     ajusta(muestras)
-    im = dispara(os.path.join(tmp, "base.png"))
+    im = dispara(os.path.join(tmp, "base.png"), 20 if px > 1200 else 1)
     A = np.asarray(im).astype(F)
     # el risco se deshace en la Bruma hacia abajo y a los lados
     H, W = A.shape[:2]

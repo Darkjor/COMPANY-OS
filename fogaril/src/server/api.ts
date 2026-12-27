@@ -1,5 +1,6 @@
 /** Puerta única del servidor: recibe { op, k, ... }, comprueba quién es y ejecuta la orden dentro de una transacción. */
 import { cleanOrders } from "../core/battle.ts";
+import { isCara } from "../core/caras.ts";
 import { applyCity } from "../core/city.ts";
 import { GameError, fail, type CityCmd, type CityEvent, type FormId } from "../core/types.ts";
 import { FullError, Game, newId, newWorld, outage, StuckError, worldRow, type CityDoc, type World } from "./game.ts";
@@ -18,6 +19,9 @@ export interface Env {
 type Body = Record<string, unknown> & { op?: string; k?: string };
 interface Account { uid: string; name: string; w: string; salt?: string; pass?: string; rescue?: string; born: number }
 class AuthError extends Error {}
+/** Con qué nombre y qué personaje quiere llegar. Las dos cosas se pueden dejar para después. */
+interface Wish { name: string; face?: number }
+class TakenError extends GameError {}
 
 const hex = (b: ArrayBuffer | Uint8Array): string => [...new Uint8Array(b as ArrayBuffer)].map((x) => x.toString(16).padStart(2, "0")).join("");
 const bytes = (n: number): Uint8Array<ArrayBuffer> => crypto.getRandomValues(new Uint8Array(n));
@@ -112,33 +116,37 @@ async function ouch(env: Env, what: string, e: unknown, now: number): Promise<vo
 }
 
 /** `con` es «mundo.persona» de quien pasó el enlace: se llega a su mismo mundo mientras quede un lugar. */
-async function guest(env: Env, now: number, con: string): Promise<object> {
+async function guest(env: Env, now: number, con: string, wish: Wish): Promise<object> {
   const [w0 = "", by = ""] = con.split(".");
   if (/^m\d+$/.test(w0) && by) {
     try {
-      return await arrive(env, w0, now, by);
+      return await arrive(env, w0, now, wish, by);
     } catch (e) {
-      if (!(e instanceof GameError)) throw e;
-      return { ...(await guest(env, now, "")), msg: e instanceof FullError ? "El mundo de quien te invitó ya está lleno. Llegaste a otro." : "Ese enlace ya no lleva a nadie. Llegaste a un mundo abierto." };
+      if (!(e instanceof GameError) || e instanceof TakenError) throw e;
+      return { ...(await guest(env, now, "", wish)), msg: e instanceof FullError ? "El mundo de quien te invitó ya está lleno. Llegaste a otro." : "Ese enlace ya no lleva a nadie. Llegaste a un mundo abierto." };
     }
   }
   for (let i = 0; ; i++) {
     const w = await env.store.tx("cuentas", (t) => pickWorld(t, now));
     try {
-      return await arrive(env, w, now);
+      return await arrive(env, w, now, wish);
     } catch (e) {
       // se llenó entre que se eligió y se llegó: al siguiente
       if (!(e instanceof FullError) || i > 3) throw e;
     }
   }
 }
-async function arrive(env: Env, w: string, now: number, by = ""): Promise<object> {
+async function arrive(env: Env, w: string, now: number, wish: Wish, by = ""): Promise<object> {
   const uid = newId();
   return env.store.tx(`mundo:${w}`, async (t) => {
     const g = await Game.open(t, w, now);
     const host = by ? await g.city(by) : null;
     if (by && (!host || host.bot !== undefined)) fail("Nadie vive ahí.");
     let name = "";
+    if (wish.name) {
+      if (!(await t.claim("nam", { id: wish.name.toLowerCase(), w: "", a: uid, b: "", n: now, d: {} }))) throw new TakenError("Ese nombre ya lo tiene alguien.");
+      name = wish.name;
+    }
     for (let i = 0; i < 20 && !name; i++) {
       const n = `Guarda ${1000 + (new DataView(bytes(4).buffer).getUint32(0) % 90_000)}`;
       if (await t.claim("nam", { id: n.toLowerCase(), w: "", a: uid, b: "", n: now, d: {} })) name = n;
@@ -146,7 +154,7 @@ async function arrive(env: Env, w: string, now: number, by = ""): Promise<object
     if (!name) fail("No encontramos lugar. Inténtalo otra vez.");
     const A: Account = { uid, name, w, born: now };
     await t.put<Account>("acc", { id: uid, w: "", a: "", b: w, n: now, d: A });
-    const d = await g.found(uid, name, true);
+    const d = await g.found(uid, name, true, wish.face);
     if (host) {
       d.by = host.uid;
       if (calm(`invita:${host.uid}`, 10, 24 * 3_600_000, now)) await g.report(host.uid, { k: "nota", title: "Alguien vino por ti", text: "Abrió tu enlace y ya encendió su lumbre en este mundo. Pásate a saludar.", at: [d.q, d.r] });
@@ -195,7 +203,10 @@ export async function handle(env: Env, raw: unknown, ip = ""): Promise<object> {
         limit(`ip:${ip}:${op}`, op === "guest" ? 60 : 20, 10 * 60_000, now);
         if (op === "guest") limit(`ip:${ip}:dia`, 300, 24 * 3_600_000, now);
       }
-      if (op === "guest") return await guest(env, now, str(b.con).slice(0, 60));
+      if (op === "guest") {
+        if (b.face !== undefined && !isCara(b.face)) fail("Ese personaje no existe.");
+        return await guest(env, now, str(b.con).slice(0, 60), { name: line(b.name, 40) ? goodName(b.name) : "", ...(isCara(b.face) ? { face: b.face } : {}) });
+      }
       return await login(env, b, now, op === "rescue");
     }
     const k = str(b.k);
@@ -381,6 +392,11 @@ async function run(g: Game, d: CityDoc, op: string, b: Body, tok: string): Promi
     case "name":
       limit(`nombre:${d.uid}`, 10, 24 * 3_600_000, g.now);
       await rename(g, d, b.name);
+      return {};
+    case "face":
+      limit(`cara:${d.uid}`, 60, 3_600_000, g.now);
+      if (!isCara(b.n)) return fail("Ese personaje no existe.");
+      await g.dress(d, b.n);
       return {};
     case "protect": {
       const { code, ...safe } = b.safe as Pass;

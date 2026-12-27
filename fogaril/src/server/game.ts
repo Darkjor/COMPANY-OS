@@ -1,6 +1,7 @@
 /** Las reglas del mundo compartido: marchas, guerras, fogariles, Cordadas y Nácar. Todo pasa dentro de una transacción. */
 import { Battle, type BattleCfg, type Order, type Side } from "../core/battle.ts";
 import { advance, award, capOf, gainXp, give, know, litFull, newCity, power, prizeOf, restMs, roomMax, saveOf, sound, spend, store, takeLosses, upgrade, vaultOf, workSecs } from "../core/city.ts";
+import { caraOf } from "../core/caras.ts";
 import { addArmy, armyCount, armyLoad, armyRoom, BUILDING_IDS, BUILDINGS, canPay, gain, HOUR, isTroop, KNOW, marchMax, MIN, pay, RES, stageOf, STAGES, TROOP_IDS, TROOPS, UNITS, whole } from "../core/data.ts";
 import { dist, key } from "../core/hex.ts";
 import type { Ask, BossView, CityView, CorRow, CorView, Incoming, MapView, March, MarchKind, Member, Msg, Post, RankRow, Report, SiteView, State, Ticket } from "../core/net.ts";
@@ -51,6 +52,8 @@ export interface World {
 export interface CityDoc {
   uid: string;
   name: string;
+  /** El personaje que escogió. */
+  face?: number;
   q: number;
   r: number;
   c: City;
@@ -83,7 +86,7 @@ export interface TicketDoc extends Begun { id: string; uid: string; k: "puerta" 
 export interface Flag { text: string; who: string; uid: string; by: string; byName: string; /** Su Cordada al reportar. */ cid: string; real: boolean; at: number }
 /** Cuántos reportes de gente distinta quitan un mensaje sin esperar a nadie. */
 const FLAGS = 3;
-export interface Cordada { id: string; name: string; tag: string; desc: string; open: boolean; mem: Member[]; req: { uid: string; name: string; pow: number }[]; asks: Ask[] }
+export interface Cordada { id: string; name: string; tag: string; desc: string; open: boolean; mem: Member[]; req: { uid: string; name: string; face?: number; pow: number }[]; asks: Ask[] }
 
 /** Personas que caben cómodas en un mundo: uno de cada cuatro lugares es de una ciudad automática. */
 const WORLD_POP = 180;
@@ -141,8 +144,8 @@ const share = (a: Army, k: number): Army => {
 };
 
 /** Lo que se ve de una ciudad desde fuera. */
-interface Seen { name: string; tag: string; cid: string; q: number; r: number; fort: number; shield: number; lvl: number; born?: boolean; line?: LineId | null; bot?: number }
-const SEE: Record<keyof Seen, string> = { name: "name", tag: "tag", cid: "cid", q: "q", r: "r", fort: "c.b.fortaleza", shield: "c.shield", lvl: "c.dragon.lvl", born: "c.dragon.born", line: "c.dragon.line", bot: "bot" };
+interface Seen { name: string; face?: number; tag: string; cid: string; q: number; r: number; fort: number; shield: number; lvl: number; born?: boolean; line?: LineId | null; bot?: number }
+const SEE: Record<keyof Seen, string> = { name: "name", face: "face", tag: "tag", cid: "cid", q: "q", r: "r", fort: "c.b.fortaleza", shield: "c.shield", lvl: "c.dragon.lvl", born: "c.dragon.born", line: "c.dragon.line", bot: "bot" };
 
 export class Game {
   t: Tx;
@@ -232,7 +235,7 @@ export class Game {
     const x = await this.cordada(d.cid);
     const m = x?.mem.find((y) => y.uid === d.uid);
     if (!x || !m) return;
-    Object.assign(m, { pow: power(d.c), name: d.name, seen: this.now });
+    Object.assign(m, { pow: power(d.c), name: d.name, face: caraOf(d.uid, d.face), seen: this.now });
     await this.saveCor(x);
   }
 
@@ -248,12 +251,12 @@ export class Game {
     return s;
   }
   /** Funda la ciudad de alguien que llega. */
-  async found(uid: string, name: string, bots: boolean): Promise<CityDoc> {
+  async found(uid: string, name: string, bots: boolean, face?: number): Promise<CityDoc> {
     const W = this.W;
     const s = await this.place(bots);
     if (!s) throw new FullError("Este mundo está lleno.");
     W.pop++;
-    const d: CityDoc = { uid, name, q: s.q, r: s.r, c: newCity(this.now), cid: "", tag: "", busy: 0, hits: {}, seen: this.now, mute: [], safe: false };
+    const d: CityDoc = { uid, name, ...(face === undefined ? {} : { face }), q: s.q, r: s.r, c: newCity(this.now), cid: "", tag: "", busy: 0, hits: {}, seen: this.now, mute: [], safe: false };
     this.mark(d);
     return d;
   }
@@ -408,7 +411,7 @@ export class Game {
     return { cities, sites, at: this.now };
   }
   view(d: CityDoc): CityView {
-    return { uid: d.uid, name: d.name, tag: d.tag, cid: d.cid, q: d.q, r: d.r, fort: d.c.b.fortaleza, pow: power(d.c), shield: d.c.shield > this.now ? d.c.shield : 0, stage: stageOf(d.c.dragon.lvl, d.c.dragon.born), line: d.c.dragon.line, bot: d.bot !== undefined };
+    return { uid: d.uid, name: d.name, face: caraOf(d.uid, d.face), tag: d.tag, cid: d.cid, q: d.q, r: d.r, fort: d.c.b.fortaleza, pow: power(d.c), shield: d.c.shield > this.now ? d.c.shield : 0, stage: stageOf(d.c.dragon.lvl, d.c.dragon.born), line: d.c.dragon.line, bot: d.bot !== undefined };
   }
 
   /** Lo mismo que view, con lo poco que se pidió de una ciudad que solo se va a mirar. */
@@ -419,7 +422,7 @@ export class Game {
       this.grow(B);
       return this.view(B);
     }
-    return { uid: id, name: d.name, tag: d.tag, cid: d.cid, q: d.q, r: d.r, fort: d.fort, pow: n, shield: d.shield > this.now ? d.shield : 0, stage: stageOf(d.lvl, !!d.born), line: d.line ?? null, bot: d.bot != null };
+    return { uid: id, name: d.name, face: caraOf(id, d.face), tag: d.tag, cid: d.cid, q: d.q, r: d.r, fort: d.fort, pow: n, shield: d.shield > this.now ? d.shield : 0, stage: stageOf(d.lvl, !!d.born), line: d.line ?? null, bot: d.bot != null };
   }
 
   /* -------------------------------------------------------------------- informes */
@@ -961,8 +964,8 @@ export class Game {
       c.c.pvp++;
       T.c.shield = Math.max(T.c.shield, this.now + LOSER_CALM);
     }
-    await this.report(m.uid, { k: win ? "win" : "lose", title: T.name, at: m.to, sent: { ...cfg.sides[0].army }, dead, hurt, foe, foeDead, ...(m.loot ? { loot: m.loot } : {}), ...(xp ? { xp } : {}), ...(m.dragon ? { dragon: c.dragon.hp } : {}) }, play);
-    await this.report(T.uid, { k: win ? "saqueo" : "def", title: d.name, at: m.from, text: win ? `${d.name} venció a tu guardia. Tu ciudad queda en tregua unas horas.` : `Tu ciudad rechazó a ${d.name}.`, sent: own, dead: ownDead, hurt: ownHurt, ...(armyCount(extra) ? { ally: extra, allyDead } : {}), foe: { ...cfg.sides[0].army }, foeDead: dead, ...(m.loot ? { loot: m.loot } : {}) }, play);
+    await this.report(m.uid, { k: win ? "win" : "lose", title: T.name, ...(T.bot === undefined ? { face: caraOf(T.uid, T.face) } : {}), at: m.to, sent: { ...cfg.sides[0].army }, dead, hurt, foe, foeDead, ...(m.loot ? { loot: m.loot } : {}), ...(xp ? { xp } : {}), ...(m.dragon ? { dragon: c.dragon.hp } : {}) }, play);
+    await this.report(T.uid, { k: win ? "saqueo" : "def", title: d.name, face: caraOf(d.uid, d.face), at: m.from, text: win ? `${d.name} venció a tu guardia. Tu ciudad queda en tregua unas horas.` : `Tu ciudad rechazó a ${d.name}.`, sent: own, dead: ownDead, hurt: ownHurt, ...(armyCount(extra) ? { ally: extra, allyDead } : {}), foe: { ...cfg.sides[0].army }, foeDead: dead, ...(m.loot ? { loot: m.loot } : {}) }, play);
     this.mark(d);
     this.mark(T);
     if (!armyCount(m.army) && !m.dragon) return void (await this.t.del("mar", m.id));
@@ -977,7 +980,7 @@ export class Game {
     const host = T?.uid ?? S!.own;
     await this.t.del("mar", m.id);
     await this.t.put<PostDoc>("pst", { id: rid(), w: this.W.id, a: d.uid, b: key(q, r), n: this.now, d: { uid: d.uid, who: d.name, at: m.to, name: m.name, army: m.army, side: m.side!, host } });
-    if (host !== d.uid) await this.report(host, { k: "nota", title: "Llegaron refuerzos", text: `${d.name} mandó tropa a cuidar ${T ? "tu ciudad" : m.name}.`, ...(T ? {} : { at: m.to }), sent: m.army });
+    if (host !== d.uid) await this.report(host, { k: "nota", title: "Llegaron refuerzos", face: caraOf(d.uid, d.face), text: `${d.name} mandó tropa a cuidar ${T ? "tu ciudad" : m.name}.`, ...(T ? {} : { at: m.to }), sent: m.army });
   }
   private async spy(m: MarchDoc, d: CityDoc): Promise<void> {
     await this.t.del("mar", m.id);
@@ -992,10 +995,10 @@ export class Game {
     for (const p of posts) troops = plus(troops, p.d.army);
     d.c.c.scout++;
     await this.report(d.uid, {
-      k: "halcon", title: T.name, at: m.to, text: good ? "" : "Su Atalaya vio venir al halcón y solo alcanzó a mirar los almacenes.",
+      k: "halcon", title: T.name, ...(T.bot === undefined ? { face: caraOf(T.uid, T.face) } : {}), at: m.to, text: good ? "" : "Su Atalaya vio venir al halcón y solo alcanzó a mirar los almacenes.",
       spy: { bag: Object.fromEntries(RES.map((r) => [r, Math.floor(T.c.bag[r])])), safe: vaultOf(T.c), troops: good ? troops : null, b: good ? { fortaleza: T.c.b.fortaleza, muralla: T.c.b.muralla, enfermeria: T.c.b.enfermeria, atalaya: T.c.b.atalaya } : null, dragon: T.c.dragon.born && good ? { lvl: T.c.dragon.lvl, line: T.c.dragon.line, home: canFly(T.c) && !T.c.hide } : null, ...(good ? { boon: BOON_IDS.filter((b) => live(T.c, b)) } : {}) },
     });
-    await this.report(T.uid, { k: "nota", title: "Un halcón sobrevoló tu ciudad", text: guard >= eye - 1 ? `Lo mandó ${d.name}.` : "No alcanzaron a ver de quién era.", at: [d.q, d.r] });
+    await this.report(T.uid, { k: "nota", title: "Un halcón sobrevoló tu ciudad", ...(guard >= eye - 1 ? { face: caraOf(d.uid, d.face) } : {}), text: guard >= eye - 1 ? `Lo mandó ${d.name}.` : "No alcanzaron a ver de quién era.", at: [d.q, d.r] });
     this.mark(d);
   }
 
@@ -1244,7 +1247,7 @@ export class Game {
   private async enter(x: Cordada, d: CityDoc, role: number): Promise<void> {
     if (x.mem.length >= COR_MAX) fail("La Cordada está completa.");
     x.req = x.req.filter((y) => y.uid !== d.uid);
-    x.mem.push({ uid: d.uid, name: d.name, role, pow: power(d.c), seen: d.seen });
+    x.mem.push({ uid: d.uid, name: d.name, face: caraOf(d.uid, d.face), role, pow: power(d.c), seen: d.seen });
     d.cid = x.id;
     d.tag = x.tag;
     d.c.c.send = Math.max(1, d.c.c.send);
@@ -1269,7 +1272,7 @@ export class Game {
       await this.enter(x, d, 0);
       return "Bienvenido a la Cordada.".replace("Bienvenido a", "Ya eres parte de");
     }
-    if (!x.req.some((y) => y.uid === d.uid)) x.req.push({ uid: d.uid, name: d.name, pow: power(d.c) });
+    if (!x.req.some((y) => y.uid === d.uid)) x.req.push({ uid: d.uid, name: d.name, face: caraOf(d.uid, d.face), pow: power(d.c) });
     if (x.req.length > 40) x.req.shift();
     await this.saveCor(x);
     return "Enviaste tu solicitud. Te avisan cuando respondan.";
@@ -1359,7 +1362,7 @@ export class Game {
     if (!x) return null;
     let sum = 0;
     const me = x.mem.find((y) => y.uid === d.uid);
-    if (me) Object.assign(me, { pow: power(d.c), name: d.name, seen: this.now });
+    if (me) Object.assign(me, { pow: power(d.c), name: d.name, face: caraOf(d.uid, d.face), seen: this.now });
     for (const m of x.mem) sum += m.pow;
     const mine = d.cid === id;
     return { id: x.id, name: x.name, tag: x.tag, desc: x.desc, open: x.open, pow: sum, mem: [...x.mem].sort((a, b) => b.role - a.role || b.pow - a.pow), req: mine && this.roleIn(x, d.uid) >= 1 ? x.req : [], asks: mine ? x.asks.filter((a) => a.t1 > this.now) : [] };
@@ -1389,6 +1392,18 @@ export class Game {
     }
   }
 
+  /** Cambia de personaje. En la lista de su Cordada se ve de inmediato; lo que ya dijo en la charla se queda como estaba. */
+  async dress(d: CityDoc, n: number): Promise<void> {
+    if (d.face === n) return;
+    d.face = n;
+    this.mark(d);
+    const x = await this.cordada(d.cid);
+    const m = x?.mem.find((y) => y.uid === d.uid);
+    if (!x || !m) return;
+    m.face = n;
+    await this.saveCor(x);
+  }
+
   /* --------------------------------------------------------------- charla y tabla */
 
   async say(d: CityDoc, ch: string, text: string): Promise<void> {
@@ -1399,7 +1414,7 @@ export class Game {
     if (mine[0] && this.now - mine[0].n < 1500) fail("Espera un momento antes de volver a escribir.");
     if (mine.filter((x) => this.now - x.n < 20_000).length >= 5) fail("Espera un momento antes de volver a escribir.");
     if (mine[0]?.d.text === text && this.now - mine[0].n < 30_000) fail("Eso ya lo dijiste.");
-    const m: Msg = { id: rid(), t: this.now, uid: d.uid, name: d.name, tag: d.tag, text };
+    const m: Msg = { id: rid(), t: this.now, uid: d.uid, name: d.name, face: caraOf(d.uid, d.face), tag: d.tag, text };
     await this.t.put<Msg>("cha", { id: m.id, w: this.W.id, a: chan, b: d.uid, n: this.now, d: m });
   }
   async chat(d: CityDoc, ch: string): Promise<Msg[]> {
@@ -1427,8 +1442,8 @@ export class Game {
     this.mark(A);
   }
   async rank(): Promise<RankRow[]> {
-    const l = await this.t.find<{ name: string; tag: string; fort: number; bot?: number; off?: number }>("cty", { w: this.W.id, desc: true, limit: 140, pick: { name: "name", tag: "tag", fort: "c.b.fortaleza", bot: "bot", off: "off" } });
-    return l.filter((x) => x.d.bot == null && x.d.off == null).slice(0, 100).map((x) => ({ uid: x.id, name: x.d.name, tag: x.d.tag, val: x.n, fort: x.d.fort }));
+    const l = await this.t.find<{ name: string; face?: number; tag: string; fort: number; bot?: number; off?: number }>("cty", { w: this.W.id, desc: true, limit: 140, pick: { name: "name", face: "face", tag: "tag", fort: "c.b.fortaleza", bot: "bot", off: "off" } });
+    return l.filter((x) => x.d.bot == null && x.d.off == null).slice(0, 100).map((x) => ({ uid: x.id, name: x.d.name, face: caraOf(x.id, x.d.face), tag: x.d.tag, val: x.n, fort: x.d.fort }));
   }
 
   /* -------------------------------------------------------------------- estado */
@@ -1460,7 +1475,7 @@ export class Game {
       if (m.uid === d.uid || m.st !== "go" || (m.kind !== "ciudad" && m.kind !== "puesto") || d.c.b.atalaya < 1) continue;
       if (m.kind === "puesto") continue;
       const from = await this.city(m.uid);
-      inc.push({ id: m.id, who: m.who, tag: from?.tag ?? "", from: m.from, t0: m.t0, t1: m.t1, size: d.c.b.atalaya >= 5 ? armyCount(m.army) : null, dragon: d.c.b.atalaya >= 3 && m.dragon });
+      inc.push({ id: m.id, who: m.who, face: caraOf(m.uid, from?.face), tag: from?.tag ?? "", from: m.from, t0: m.t0, t1: m.t1, size: d.c.b.atalaya >= 5 ? armyCount(m.army) : null, dragon: d.c.b.atalaya >= 3 && m.dragon });
     }
     const posts: Post[] = [];
     const seen = new Set<string>();
@@ -1476,7 +1491,7 @@ export class Game {
     }
     return {
       now,
-      me: { uid: d.uid, name: d.name, safe: d.safe, q: d.q, r: d.r, busy: d.busy, mute: d.mute },
+      me: { uid: d.uid, name: d.name, face: caraOf(d.uid, d.face), safe: d.safe, q: d.q, r: d.r, busy: d.busy, mute: d.mute },
       city: d.c,
       world: { id: w, name: this.W.name, seed: this.W.seed, pop: this.W.pop },
       marches: mine.map((m) => this.show(m)),

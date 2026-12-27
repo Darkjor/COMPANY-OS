@@ -16,6 +16,7 @@ import { Bar, bg, cells, Costs, dur, Face, fmt, full, Next, pct, ROLE_ICON, role
 import { Tide } from "./casa.tsx";
 import { Stats, Versus } from "./libro.tsx";
 import { leads, nav, type Hint, type Panel } from "./nav.ts";
+import { Cara } from "./quien.tsx";
 
 type P = Extract<Panel, { k: "edificio" }>;
 interface View { body: ComponentChildren; foot?: ComponentChildren; /** Lo elegido, para tenerlo a la vista. */ show?: string }
@@ -464,7 +465,7 @@ function watch(c: City): View {
           <div class="lista">
             {s.incoming.map((m) => (
               <div key={m.id} class="renglon">
-                <span class="sello rojo"><Icon n="alto" /></span>
+                <Cara n={m.face} s={48} c="rojo" />
                 <span class="crece">
                   <b>{m.tag ? `[${m.tag}] ` : ""}{m.who}</b>
                   <small class="linea">{m.size === null ? "Tu Atalaya aún no distingue cuántos vienen." : `Vienen unos ${full(m.size)}.`}{m.dragon ? " Trae dragona." : ""}</small>

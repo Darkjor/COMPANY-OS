@@ -24,13 +24,15 @@ export interface March {
   loot?: Cost;
 }
 /** Ataque o halcón que viene hacia mí. */
-export interface Incoming { id: string; who: string; tag: string; from: [number, number]; t0: number; t1: number; size: number | null; dragon: boolean }
+export interface Incoming { id: string; who: string; /** Personaje de quien viene. */ face: number; tag: string; from: [number, number]; t0: number; t1: number; size: number | null; dragon: boolean }
 export interface Post { id: string; uid: string; who: string; at: [number, number]; name: string; army: Army; mine: boolean }
 export interface Report {
   id: string;
   t: number;
   k: "win" | "lose" | "def" | "saqueo" | "halcon" | "marea" | "nacar" | "nota";
   title: string;
+  /** Personaje de quien habla el informe, si es una persona. */
+  face?: number;
   text?: string;
   at?: [number, number];
   sent?: Army;
@@ -55,7 +57,7 @@ export interface Report {
 }
 export interface Ticket { id: string; k: "puerta" | "marea" | "marcha"; cfg: BattleCfg; until: number; title: string; /** Cuándo se empezó a pelear. Ya empezada, solo se puede seguir desde donde iba. */ begun?: number }
 export interface BossView { n: number; hp: number; max: number; t0: number; t1: number; awake: boolean; mine: number; /** Intentos que te quedan hoy. */ left: number; again: number; top: { name: string; tag: string; dmg: number }[]; last: { won: boolean } | null }
-export interface Me { uid: string; name: string; safe: boolean; q: number; r: number; busy: number; mute: string[]; local?: boolean }
+export interface Me { uid: string; name: string; face: number; safe: boolean; q: number; r: number; busy: number; mute: string[]; local?: boolean }
 export interface State {
   now: number;
   me: Me;
@@ -72,15 +74,15 @@ export interface State {
   news: { id: string; k: Report["k"]; title: string; text: string } | null;
   chat: { w: number; c: number };
 }
-export interface CityView { uid: string; name: string; tag: string; cid: string; q: number; r: number; fort: number; pow: number; shield: number; stage: number; line: LineId | null; bot: boolean }
+export interface CityView { uid: string; name: string; face: number; tag: string; cid: string; q: number; r: number; fort: number; pow: number; shield: number; stage: number; line: LineId | null; bot: boolean }
 export interface SiteView { q: number; r: number; down?: number; own?: { uid: string; name: string; tag: string; cid: string }; calm?: number; busy?: number }
 export interface MapView { cities: CityView[]; sites: SiteView[]; at: number }
 export interface Ask { id: string; uid: string; name: string; what: string; l: number; t1: number; by: string[] }
-export interface Member { uid: string; name: string; role: number; pow: number; seen: number }
-export interface CorView { id: string; name: string; tag: string; desc: string; open: boolean; pow: number; mem: Member[]; req: { uid: string; name: string; pow: number }[]; asks: Ask[] }
+export interface Member { uid: string; name: string; /** Los que entraron antes de que hubiera personajes no lo traen: caraOf(uid) dice cuál les toca. */ face?: number; role: number; pow: number; seen: number }
+export interface CorView { id: string; name: string; tag: string; desc: string; open: boolean; pow: number; mem: Member[]; req: { uid: string; name: string; face?: number; pow: number }[]; asks: Ask[] }
 export interface CorRow { id: string; name: string; tag: string; desc: string; open: boolean; pow: number; n: number; /** Aquí está quien te pasó el enlace para jugar. */ inv?: string }
-export interface Msg { id: string; t: number; uid: string; name: string; tag: string; text: string }
-export interface RankRow { uid: string; name: string; tag: string; val: number; fort: number }
+export interface Msg { id: string; t: number; uid: string; name: string; face?: number; tag: string; text: string }
+export interface RankRow { uid: string; name: string; face: number; tag: string; val: number; fort: number }
 export interface Outcome { win: boolean; report: Report; state: State }
 export type { Order, BattleCfg, KnowId, Res, TroopId };
 export const ROLES = ["Miembro", "Oficial", "Guía"] as const;

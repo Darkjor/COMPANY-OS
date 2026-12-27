@@ -36,7 +36,7 @@
 .carta.sin .renglon { box-shadow: none; background: none; }
 .botones.bajo { padding: 4px 10px 10px; flex-wrap: wrap; }
 .botones.bajo > * { flex: 1 0 auto; }
-.pegado { position: sticky; bottom: 0; padding: 8px 0 0; }
+.pegado { position: sticky; bottom: calc(0px - var(--abajo) - 16px); margin: 0 -16px calc(0px - var(--abajo) - 16px); padding: 10px 16px calc(var(--abajo) + 14px); background: linear-gradient(rgb(222 214 232 / 0), var(--bruma2) 12px); }
 .controles .redondo { width: 48px; height: 48px; }
 .controles .activo { background: linear-gradient(#f5c04f, #d38a13); color: #32210a; }
 .controles .peligro { background: linear-gradient(#d03350, #9c1730); }
@@ -164,4 +164,57 @@ button.mini:hover { filter: brightness(1.15); }
   .con-hoja .gana { left: calc((100vw - min(430px, 58vw)) / 2); }
   .retrato-foto { background-position: center 27%; }
   .yesca-foto { background-position: center 41%; }
+}
+
+/* ---------------------------------------------------------------- personajes */
+.rostro { flex: none; display: inline-grid; place-items: center; border-radius: 50%; background: #2a2131 center/cover; color: var(--bruma); box-shadow: 0 0 0 2px var(--aro, rgb(42 33 49 / .28)); }
+.rostro.oro { --aro: var(--azafran); }
+.rostro.rojo { --aro: var(--cochinilla); }
+.rostro.verde { --aro: var(--cardenillo); }
+.mensaje .quien .rostro { align-self: center; margin: -2px 1px 3px -4px; }
+.vive { display: flex; align-items: center; gap: 14px; }
+.vive > .datos { flex: 1; min-width: 0; }
+.renglon.soy { margin-bottom: 10px; background: #fff; }
+.renglon.soy b { font: 700 22px/1.1 var(--titulo); }
+.persona { display: grid; gap: 14px; width: 100%; }
+.persona .pintura { position: relative; display: grid; place-items: center; width: min(100%, 300px, 34vh); width: min(100%, 300px, 34dvh); aspect-ratio: 4 / 5; margin: 0 auto; border-radius: 6px 26px; background: #1a1216 center/cover; color: #6d5a78; box-shadow: inset 0 0 0 1.5px rgb(255 208 106 / .35), 0 10px 30px rgb(0 0 0 / .45); overflow: hidden; }
+.persona .pintura p { position: absolute; inset: auto 0 0; padding: 44px 14px 12px; font-size: 14.5px; line-height: 1.3; color: #ece2f0; text-align: center; text-wrap: balance; background: linear-gradient(rgb(18 11 16 / 0), rgb(18 11 16 / .88) 46%); }
+.persona .pintura b { display: block; font: 700 25px/1.1 var(--titulo); color: #fff; }
+.persona .junto { display: grid; gap: 12px; }
+.persona .gente { display: grid; grid-template-columns: repeat(4, 58px); justify-content: center; gap: 10px 14px; }
+.persona .gente button { border-radius: 50%; display: grid; place-items: center; transition: transform .15s; }
+.persona .gente .rostro { --aro: rgb(169 152 179 / .55); transition: box-shadow .15s; }
+.persona .gente .on { transform: scale(1.09); }
+.persona .gente .on .rostro { box-shadow: 0 0 0 3.5px var(--azafran); }
+.subida { justify-content: safe center; gap: 14px; }
+.subida::before { inset: 0; background: rgb(24 17 28 / .86); }
+.subida h2 { font: 700 32px/1.02 var(--titulo); color: #f6eef9; }
+.subida .persona { width: min(100%, 340px); }
+.subida .btn.rojo { min-height: 54px; font-size: 19px; }
+.subida .malo { margin: 0; }
+@media (min-width: 860px) and (min-height: 481px) {
+  .portada.subida { align-items: center; text-align: center; padding: 30px; }
+  .pegado { bottom: -20px; margin: 0 -20px -20px; padding: 10px 20px 18px; border-radius: 0 0 8px 28px; }
+  .subida h2 { font-size: 46px; }
+  .subida .persona { width: auto; grid-template-columns: 340px 320px; gap: 34px; align-items: center; }
+  .subida .persona .pintura { width: min(340px, 56vh); }
+  .subida .persona .pintura p { font-size: 16px; }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  .portada.subida { display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 8px; text-align: center; }
+  .subida h2 { font-size: 25px; }
+  .subida .persona { width: min(100%, 660px); }
+  .persona { grid-template-columns: auto 1fr; align-items: center; gap: 22px; }
+  .persona .pintura { width: 224px; aspect-ratio: auto; height: min(272px, 74dvh); }
+  .persona .gente { grid-template-columns: repeat(4, 50px); gap: 7px 12px; }
+  .persona .gente .rostro { width: 50px !important; height: 50px !important; }
+  .persona .junto { gap: 9px; }
+  .hoja .persona { grid-template-columns: 132px 1fr; gap: 14px; }
+  .hoja .persona .pintura { width: 132px; height: auto; aspect-ratio: 4 / 5; }
+  .hoja .persona .pintura p { padding: 26px 6px 7px; font-size: 0; }
+  .hoja .persona .pintura b { font-size: 19px; }
+  .hoja .persona .gente { grid-template-columns: repeat(4, 46px); gap: 8px 10px; justify-content: start; }
+  .hoja .persona .gente .rostro { width: 46px !important; height: 46px !important; }
+  .hoja .persona .junto { display: contents; }
+  .hoja .persona .aviso-linea { grid-column: 1 / 3; }
 }

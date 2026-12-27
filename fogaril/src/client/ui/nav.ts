@@ -24,7 +24,7 @@ export type Panel =
   | { k: "libro"; tab?: number; u?: UnitId }
   | { k: "reglas" }
   | { k: "buscar"; seek?: "camp" | "fogaril" | "ruina" | "senorio" }
-  | { k: "invita" | "ejercito" | "encargos" | "charla" | "rango" | "bolsa" | "ajustes" | "marea" | "nacar" | "mas" | "puerta" };
+  | { k: "invita" | "ejercito" | "encargos" | "charla" | "rango" | "bolsa" | "ajustes" | "personaje" | "marea" | "nacar" | "mas" | "puerta" };
 export interface Fight {
   scene: BattleScene;
   title: string;

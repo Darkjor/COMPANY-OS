@@ -17,6 +17,9 @@ interface Art {
   ret: string[];
   ico: string[];
   anexos: string[];
+  /** Los personajes: de medio cuerpo y su cara en redondo. */
+  guarda: string[];
+  cara: string[];
 }
 export const ART = raw as unknown as Art;
 /** Huella de cada imagen (tools/huellas.ts). En las pruebas no existe. */

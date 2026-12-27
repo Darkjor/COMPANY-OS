@@ -213,6 +213,7 @@ def torno(name, perfil, mat, c=(0, 0, 0), M=None, seg=96, el=(1, 1), fn=None, gr
         v = v @ np.asarray(M).T
     v = v + np.asarray(c, float)
     o, _ = malla(name, v, f, mat, attrs=attrs)
+    bpy.context.view_layer.objects.active = o
     with bpy.context.temp_override(object=o, active_object=o, selected_objects=[o], selected_editable_objects=[o]):
         bpy.ops.object.mode_set(mode="EDIT")
         bpy.ops.mesh.select_all(action="SELECT")

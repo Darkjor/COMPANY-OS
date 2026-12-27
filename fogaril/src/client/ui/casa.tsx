@@ -1,6 +1,7 @@
 /** Hojas de la casa: puerta, Marea, encargos, bolsa, ajustes y el menú de Más. */
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { forecast } from "../../core/battle.ts";
+import { CARAS } from "../../core/caras.ts";
 import { capOf, rate, vaultOf } from "../../core/city.ts";
 import { COIN_NAME, FORM_IDS, FORMS, RES } from "../../core/data.ts";
 import { DAILY, dailyAt, dailyDone, goalText, questAt, QUESTS } from "../../core/quests.ts";
@@ -14,6 +15,7 @@ import { Icon, type IconName } from "./icons.tsx";
 import { Bar, CoinPic, Costs, dur, full, ItemPic, pct, Rows, Sheet, Sure, Switch, Tell, Things } from "./kit.tsx";
 import { newPages, Rivals } from "./libro.tsx";
 import { follow, hint, leads, nav, type Panel } from "./nav.ts";
+import { Cara } from "./quien.tsx";
 import { canSpin, wheelOpen } from "./timon.tsx";
 import { live, tideItems } from "../../core/premios.ts";
 
@@ -217,6 +219,12 @@ export function Mas() {
   ];
   return (
     <Sheet title="Más">
+      <button type="button" class="renglon soy" onClick={() => nav.open({ k: "personaje" }, true)}>
+        <Cara n={s.me.face} s={64} />
+        <span class="crece"><b>{s.me.name}</b><small class="linea">{CARAS[s.me.face]!.name}{s.cor ? ` · ${s.cor.name}` : ""}</small></span>
+        <span class="nota chica">Cambiar</span>
+        <Icon n="der" s={18} />
+      </button>
       <div class="lista">
         {L.map(([n, t, d, p, c]) => (
           <button key={t} type="button" class={`renglon ${leads(h) && h!.btn === p.k ? "guia" : ""}`} onClick={() => nav.open(p, true)}>

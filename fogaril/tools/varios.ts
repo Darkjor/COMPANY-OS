@@ -60,6 +60,7 @@ class Persona {
   /** Entra y se salta los primeros días: ciudad crecida, tropa, dragona y la guía ya terminada. */
   async enter(): Promise<void> {
     await this.tap(".portada .btn.rojo", "Jugar");
+    await this.tap(".subida .btn.rojo", "Subir la montaña");
     await this.see(".velo, .hoja, .abajo");
     const k = await this.p.evaluate(() => localStorage.getItem("fogaril.llave") ?? "");
     this.uid = k.split(".")[1]!;

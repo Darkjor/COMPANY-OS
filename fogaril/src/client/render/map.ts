@@ -3,6 +3,7 @@ import { app } from "../app.ts";
 import { ART, dragonArt, drawFlight, drawUnit, url } from "../art.ts";
 import type { Color, GL } from "../gl.ts";
 import { View, type Scene } from "../stage.ts";
+import { CARAS } from "../../core/caras.ts";
 import { dist, key, toXY } from "../../core/hex.ts";
 import type { CityView, March, SiteView } from "../../core/net.ts";
 import { siteAt, WORLD_R, type Site, inReach } from "../../core/world.ts";
@@ -171,7 +172,7 @@ export class MapScene implements Scene {
   }
   private mine(): CityView {
     const s = app.s!;
-    return { uid: s.me.uid, name: s.me.name, tag: s.cor?.tag ?? "", cid: s.cor?.id ?? "", q: s.me.q, r: s.me.r, fort: s.city.b.fortaleza, pow: 0, shield: s.city.shield, stage: 1, line: s.city.dragon.line, bot: false };
+    return { uid: s.me.uid, name: s.me.name, face: s.me.face, tag: s.cor?.tag ?? "", cid: s.cor?.id ?? "", q: s.me.q, r: s.me.r, fort: s.city.b.fortaleza, pow: 0, shield: s.city.shield, stage: 1, line: s.city.dragon.line, bot: false };
   }
   tint(uid: string, cid: string, bot = false): Color {
     const s = app.s!;
@@ -360,7 +361,12 @@ export class MapScene implements Scene {
       const col = this.tint(it.c.uid, it.c.cid, it.c.bot);
       const n = (it.c.tag ? `[${it.c.tag}] ` : "") + it.c.name;
       g.text(n, it.x, y + 12, 15 * f, col, a);
-      this.badge(g, it.x, it.y - up * 0.92, it.c.fort, col, f, a);
+      const top = it.y - up * 0.92;
+      const who = it.c.bot ? "" : CARAS[it.c.face]?.id ?? "";
+      if (who && z > 0.5 && ART.cara.includes(who)) {
+        this.medal(g, it.x, top - 12 * f, 19 * f, who, col, a);
+        this.badge(g, it.x + 17 * f, top + 3 * f, it.c.fort, col, f * 0.86, a);
+      } else this.badge(g, it.x, top, it.c.fort, col, f, a);
       return;
     }
     const s = it.s!;
@@ -376,6 +382,23 @@ export class MapScene implements Scene {
       if (n) g.text(n, it.x, y + 10, 13.5 * f, col, a * (down ? 0.6 : 1));
     }
     if (s.k !== "ruina") this.badge(g, it.x + w * 0.3, it.y - 6, s.l, col, f * 0.92, a * (down ? 0.55 : 1));
+  }
+  /** La cara de quien vive ahí, con el aro del color de su bando. */
+  private medal(g: GL, x: number, y: number, s: number, id: string, col: Color, a: number): void {
+    const im = g.img(url(`cara/${id}`));
+    if (!im.ok) return;
+    g.draw(g.soft, x, y + s * 0.1, s * 3, s * 3, 0, 0, 1, 1, a * 0.6, [0.08, 0.05, 0.1]);
+    g.draw(im, x, y, s * 2, s * 2, 0, 0, 1, 1, a);
+    let px = x + s;
+    let py = y;
+    for (let i = 1; i <= 20; i++) {
+      const an = (Math.PI / 10) * i;
+      const nx = x + Math.cos(an) * s;
+      const ny = y + Math.sin(an) * s;
+      g.line(px, py, nx, ny, s * 0.13, col, a);
+      px = nx;
+      py = ny;
+    }
   }
   private badge(g: GL, x: number, y: number, n: number, col: Color, f: number, a: number): void {
     const s = 11.5 * f;

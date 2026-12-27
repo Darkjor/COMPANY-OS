@@ -16,6 +16,7 @@ import { city, hint, kept, leads, map, nav, type Hint } from "./ui/nav.ts";
 import "./ui/pantallas.css";
 import { Pelea } from "./ui/pelea.tsx";
 import { Fiesta, Logo, Portada } from "./ui/portada.tsx";
+import { Personaje } from "./ui/quien.tsx";
 import { Reglas } from "./ui/reglas.tsx";
 import { Charla, Cordada, Informes, Invita, Rango } from "./ui/social.tsx";
 import { Timon } from "./ui/timon.tsx";
@@ -37,6 +38,7 @@ function Panels({ h }: { h: Hint | null }) {
     case "rango": return <Rango />;
     case "bolsa": return <Bolsa />;
     case "ajustes": return <Ajustes />;
+    case "personaje": return <Personaje />;
     case "reglas": return <Reglas />;
     case "marea": return <Marea />;
     case "nacar": return <Nacar />;

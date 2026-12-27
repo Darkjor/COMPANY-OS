@@ -61,10 +61,24 @@ def aclara(im, k=1.4, g=0.86):
     return Image.fromarray((np.dstack([c, a[..., 3]]).clip(0, 1) * 255).astype(np.uint8))
 
 
+def redondo(im, lado=176):
+    """La cara de un retrato, recortada en círculo y un poco más clara: se ve desde 30 puntos."""
+    W, H = im.size
+    k = 0.80 * W
+    x, y = 0.05 * W, 0.045 * H
+    a = np.asarray(im.crop((round(x), round(y), round(x + k), round(y + k))).resize((lado * 2, lado * 2), Image.LANCZOS), F) / 255
+    a = np.clip(a ** 0.80 * 1.10, 0, 1)
+    j, i = np.mgrid[0:lado * 2, 0:lado * 2] + 0.5
+    d = np.hypot(i - lado, j - lado)
+    al = np.clip(lado - 1.0 - d, 0, 1)
+    out = Image.fromarray((np.dstack([a, al]) * 255 + 0.5).astype(np.uint8))
+    return out.resize((lado, lado), Image.LANCZOS)
+
+
 def main(R):
     from sprites import U
     lista = os.path.join(AQUI, "..", "src", "client", "piezas.json")
-    pz = json.load(open(lista)) if os.path.exists(lista) else dict(ciudad={}, mapa={}, uni={}, dra={}, campo=[], ret=[], ico=[], anexos=[])
+    pz = json.load(open(lista)) if os.path.exists(lista) else dict(ciudad={}, mapa={}, uni={}, dra={}, campo=[], ret=[], ico=[], anexos=[], guarda=[], cara=[])
     tot = 0
     # ciudad: todo en píxeles de la base a 2048
     fin = os.path.join(R, "ciudad", "base.png")
@@ -152,6 +166,16 @@ def main(R):
                 tot += guarda(Image.open(os.path.join(q, f)), k + "/" + n, 84)
                 if n not in pz[k]:
                     pz[k].append(n)
+    # personajes: el retrato, y su cara en redondo para listas, charla y mapa
+    q = os.path.join(R, "guardas", "fin")
+    for f in sorted(os.listdir(q)) if os.path.isdir(q) else []:
+        n = f.rsplit(".", 1)[0]
+        im = Image.open(os.path.join(q, f)).convert("RGB")
+        tot += guarda(im, "guarda/" + n, 80) + guarda(redondo(im), "cara/" + n, 86)
+        for k in ("guarda", "cara"):
+            pz.setdefault(k, [])
+            if n not in pz[k]:
+                pz[k].append(n)
     json.dump(pz, open(lista, "w"), ensure_ascii=False, separators=(",", ":"))
     print("total", tot // 1024, "KB", {k: len(v) for k, v in pz.items()})
 

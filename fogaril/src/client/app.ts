@@ -185,7 +185,7 @@ class App {
     }
     return false;
   }
-  async guest(local: boolean): Promise<string> {
+  async guest(local: boolean, wish: { name?: string; face?: number } = {}): Promise<string> {
     this.local = local;
     try {
       this.send = local ? await openLocal() : remote;
@@ -193,7 +193,7 @@ class App {
       return "No se pudo abrir la práctica. Recarga la página.";
     }
     try {
-      const r = await this.send({ op: "guest", ...(local ? {} : { con: this.con }) });
+      const r = await this.send({ op: "guest", ...wish, ...(local ? {} : { con: this.con }) });
       if (!r.k || !r.state) return r.err ?? "No se pudo crear la partida.";
       this.k = r.k;
       saved.set(local ? "llave-practica" : "llave", r.k);

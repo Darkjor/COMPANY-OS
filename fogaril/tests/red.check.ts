@@ -72,6 +72,7 @@ test("tres personas comparten mundo, se ven, platican y se ayudan", async () => 
   const { app } = await import("../src/client/app.ts");
   const { nav } = await import("../src/client/ui/nav.ts");
   await toca("Jugar");
+  await toca("Subir la montaña");
   await espera(() => app.s, "entrar en línea");
   expect(app.local).toBe(false);
   expect(app.s!.world.id).toBe(ana.s.world.id);

@@ -222,7 +222,49 @@ def studio(objs, az=-28, frio=False):
     dome([(0, (0.10, 0.08, 0.12)), (0.45, (0.26, 0.24, 0.32)), (0.6, (0.42, 0.40, 0.48)), (1, (0.55, 0.56, 0.64))], 0.62)
 
 
-def shoot(path, size=(700, 700), samples=64, transparent=True):
+def tiras(ruta, n, margen=40):
+    """Toma la imagen por franjas y guarda cada una en cuanto sale: si la máquina se apaga, la siguiente vez sigue donde se quedó.
+
+    Las franjas se enciman un poco y se funden, para que no se note dónde quitó el ruido cada una.
+    """
+    sc = bpy.context.scene
+    R = sc.render
+    W, H = R.resolution_x, R.resolution_y
+    R.use_border = R.use_crop_to_border = True
+    R.border_min_x, R.border_max_x = 0, 1
+    corte = [round(H * i / n) for i in range(n + 1)]
+    suma = np.zeros((H, W, 4), np.float64)
+    hechas = []
+    for i in range(n):
+        y0, y1 = max(0, corte[i] - margen), min(H, corte[i + 1] + margen)
+        f = f"{ruta[:-4]}.{W}x{H}.{sc.cycles.samples}.{i + 1}de{n}.png"
+        hechas.append(f)
+        if not os.path.exists(f):
+            t = time.time()
+            R.border_min_y, R.border_max_y = (H - y1 + 0.25) / H, min(1, (H - y0 + 0.25) / H)
+            R.filepath = f[:-4] + ".aun.png"
+            with quiet():
+                bpy.ops.render.render(write_still=True)
+            os.replace(R.filepath, f)
+            print(f"franja {i + 1} de {n}", round(time.time() - t), "s", flush=True)
+        a = np.asarray(Image.open(f).convert("RGBA")).astype(np.float64)
+        assert a.shape[:2] == (y1 - y0, W), (a.shape, y1 - y0, W)
+        y = np.arange(y0, y1) + 0.5
+        p = np.ones(y1 - y0)
+        if i:
+            p = np.minimum(p, (y - corte[i] + margen) / (2 * margen))
+        if i < n - 1:
+            p = np.minimum(p, (corte[i + 1] + margen - y) / (2 * margen))
+        a[..., :3] *= a[..., 3:] / 255
+        suma[y0:y1] += a * np.clip(p, 0, 1)[:, None, None]
+    R.use_border = R.use_crop_to_border = False
+    suma[..., :3] /= np.maximum(suma[..., 3:], 1e-6) / 255
+    Image.fromarray(suma.round().clip(0, 255).astype(np.uint8)).save(ruta)
+    for f in hechas:
+        os.remove(f)
+
+
+def shoot(path, size=(700, 700), samples=64, transparent=True, franjas=1):
     sc = bpy.context.scene
     sc.render.resolution_x, sc.render.resolution_y = size
     sc.render.resolution_percentage = 100
@@ -230,6 +272,8 @@ def shoot(path, size=(700, 700), samples=64, transparent=True):
     sc.render.image_settings.file_format = "PNG"
     sc.render.image_settings.color_mode = "RGBA" if transparent else "RGB"
     sc.cycles.samples = samples
+    if franjas > 1:
+        return tiras(path, franjas)
     sc.render.filepath = path
     with quiet():
         bpy.ops.render.render(write_still=True)

@@ -1,5 +1,6 @@
 /** Portada, despertar de la dragona y la fiesta de cada etapa. */
 import { useEffect, useState } from "preact/hooks";
+import { CARAS } from "../../core/caras.ts";
 import { STAGES, stageOf } from "../../core/data.ts";
 import { app } from "../app.ts";
 import { ART, dragonArt, url } from "../art.ts";
@@ -7,6 +8,7 @@ import { snd } from "../audio/sound.ts";
 import { Icon } from "./icons.tsx";
 import { bg, tall } from "./kit.tsx";
 import { nav } from "./nav.ts";
+import { Elige } from "./quien.tsx";
 import { ReglasPortada } from "./reglas.tsx";
 
 export function Logo() {
@@ -18,7 +20,10 @@ export function Logo() {
 }
 export function Portada({ enter }: { enter: () => void }) {
   const [on, setOn] = useState<boolean | null>(null);
-  const [mode, setMode] = useState<"" | "entrar" | "rescate">("");
+  const [mode, setMode] = useState<"" | "elige" | "entrar" | "rescate">("");
+  const [local, setLocal] = useState(false);
+  const [face, setFace] = useState(() => Math.floor(Math.random() * CARAS.length));
+  const [nick, setNick] = useState("");
   const [busy, set] = useState(false);
   const [err, setErr] = useState("");
   const [name, setName] = useState("");
@@ -39,6 +44,24 @@ export function Portada({ enter }: { enter: () => void }) {
     if (e) setErr(e);
     else enter();
   };
+  const pick = (l: boolean): void => {
+    setLocal(l);
+    setErr("");
+    setMode("elige");
+  };
+  if (mode === "elige") {
+    return (
+      <form class="portada subida" onSubmit={(e) => { e.preventDefault(); void run(() => app.guest(local, { face, ...(nick.trim() ? { name: nick } : {}) })); }}>
+        <h2>¿Quién sube la montaña?</h2>
+        <Elige n={face} set={setFace}>
+          <input class="campo" maxLength={16} autocomplete="off" placeholder="Ponle nombre, o déjalo para después" aria-label="Tu nombre en el juego" value={nick} onInput={(e) => setNick(e.currentTarget.value)} />
+          {err ? <p class="malo" role="alert">{err}</p> : null}
+          <button type="submit" class="btn rojo guia" disabled={busy}>{busy ? "Subiendo la montaña…" : "Subir la montaña"}</button>
+          <button type="button" class="btn chico" disabled={busy} onClick={() => { setErr(""); setMode(""); }}>Volver</button>
+        </Elige>
+      </form>
+    );
+  }
   return (
     <>
       <div class="portada">
@@ -56,9 +79,9 @@ export function Portada({ enter }: { enter: () => void }) {
           </form>
         ) : (
           <div class="menu">
-            <button type="button" class="btn rojo guia" disabled={busy || on === null} onClick={() => void run(() => app.guest(!on))}>{busy ? "Subiendo la montaña…" : on === null ? "Buscando el mundo…" : "Jugar"}</button>
+            <button type="button" class="btn rojo guia" disabled={on === null} onClick={() => pick(!on)}>{on === null ? "Buscando el mundo…" : "Jugar"}</button>
             {on ? <button type="button" class="btn" onClick={() => setMode("entrar")}>Ya tengo cuenta</button> : null}
-            {on ? <button type="button" class="btn chico" disabled={busy} onClick={() => void run(() => app.guest(true))}>Practicar sin conexión</button> : null}
+            {on ? <button type="button" class="btn chico" onClick={() => pick(true)}>Practicar sin conexión</button> : null}
           </div>
         )}
         {err ? <p class="malo" role="alert">{err}</p> : null}

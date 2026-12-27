@@ -1,7 +1,7 @@
 /** El timón de Yesca, los cofres que devuelve la Marea y lo que se guarda para usar después. */
 import { useEffect, useRef, useState } from "preact/hooks";
 import { COIN_NAME } from "../../core/data.ts";
-import { BOON_IDS, BOONS, CHEST, CHEST_AT_ONCE, CHEST_DRAWS, has, ITEM_IDS, ITEMS, live, TRUCE, VELA_IDS, WHEEL, type Prize, type Slot } from "../../core/premios.ts";
+import { BOON_IDS, CHEST, CHEST_AT_ONCE, CHEST_DRAWS, has, ITEM_IDS, ITEMS, live, VELA_IDS, WHEEL, type Prize, type Slot } from "../../core/premios.ts";
 import { dayOf, nextDay, QUESTS } from "../../core/quests.ts";
 import type { BoonId, City, Coin, ItemId } from "../../core/types.ts";
 import { app } from "../app.ts";
@@ -352,4 +352,3 @@ function Page({ T, tab, keys }: { T: typeof Helm | typeof Chest | typeof Kept; t
     </Sheet>
   );
 }
-export const BOON_TIME = (id: BoonId | "tregua"): string => span(id === "tregua" ? TRUCE : BOONS[id].hours * 3_600_000);

@@ -74,6 +74,7 @@ afterAll(() => {
 test("empieza en la portada y entra a la práctica", async () => {
   expect(document.querySelector(".portada")).toBeTruthy();
   await toca("Jugar");
+  await toca("Subir la montaña");
   // la primera vez se cargan el servidor local y siete vecinos
   for (let i = 0; i < 200 && !M.app.s; i++) {
     await pausa(10);

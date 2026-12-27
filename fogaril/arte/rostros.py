@@ -123,6 +123,86 @@ def peina_ceja(P):
     return np.column_stack([np.sign(P[:, 0]), np.full(len(P), 0.05), np.full(len(P), 0.10)])
 
 
+def trenza(M, u, rng, mat, lado_=-1):
+    """Trenza que baja por el hombro (-1 el de la izquierda de la imagen)."""
+    eje = spline(np.array([[0.020, 0.165, -0.060], [0.085, 0.120, -0.120], [0.128, 0.030, -0.170], [0.126, -0.045, -0.225], [0.110, -0.085, -0.300], [0.104, -0.100, -0.380], [0.102, -0.102, -0.460]]) * [lado_, 1, 1] * u + M, 160)
+    tg = np.gradient(eje, axis=0)
+    tg /= np.linalg.norm(tg, axis=1, keepdims=True)
+    lado = np.cross(tg, [0.25, -1, 0.1])
+    lado /= np.linalg.norm(lado, axis=1, keepdims=True)
+    fuera = np.cross(lado, tg)
+    s, S = np.linspace(0, 1, len(eje)), []
+    for i in range(3):
+        fi = s * 2 * np.pi * 6.5 + i * 2 * np.pi / 3
+        c = eje + lado * (np.sin(fi) * 0.0115)[:, None] + fuera * (np.sin(2 * fi) * 0.0062)[:, None]
+        rr, an, e = 0.0078 * np.sqrt(rng.random(1500)), rng.random(1500) * 6.28, s[None, :] * 3.0
+        of = rr[:, None, None] * (np.cos(an[:, None] + e)[..., None] * lado[None] + np.sin(an[:, None] + e)[..., None] * fuera[None])
+        S.append(c[None] + of * (1 - 0.35 * s ** 3)[None, :, None] + rng.normal(size=(1500, 1, 3)) * 0.0004)
+    hebras("trenza", np.concatenate(S)[:, ::2], mat, 0.00017, 0.00012)
+
+
+def aro(V, B, M, u):
+    """Aro de bronce en la oreja que se ve."""
+    oj = V[np.unique(np.concatenate([np.ravel(f) for f in B]))]
+    oj = oj[(oj[:, 0] < -0.066 * u) & (oj[:, 2] > M[2] - 0.075) & (oj[:, 2] < M[2] - 0.02) & (oj[:, 1] < M[1] + 0.11)]
+    lo = oj[np.argmin(oj[:, 2])]
+    barra("aro", [lo + np.array([-0.0035, 0.004 + 0.0085 * np.sin(q), -0.0055 + 0.0085 * np.cos(q)]) for q in np.linspace(0, 2 * np.pi, 40)], [0.0011] * 40, bronce(0.15))
+
+
+def bufanda(h, M, u, color="#5a0d1a"):
+    """Tres vueltas de lana y una punta que cae. Se esculpe con sculpt(h, None, 0.0030)."""
+    z, cx, cy = M[2], 0.0, M[1] + 0.075
+    bu = h.part("bufanda", "lana", hexc(color), k=0.010, bone="neck")
+    for i, (dz, rx, ry, r, inc) in enumerate(((-0.166, 0.070, 0.076, 0.020, 0.13), (-0.188, 0.084, 0.088, 0.023, -0.10), (-0.212, 0.098, 0.098, 0.025, 0.08))):
+        an = np.linspace(0, 2 * np.pi, 25)[:-1] + i
+        pts = [(cx + rx * np.cos(a), cy - ry * np.sin(a), z + dz * u - inc * 0.17 * np.sin(a) * 0.55 - 0.012 * np.cos(a * 2 + i)) for a in an]
+        bu.tube(pts + pts[:1], [r * (1 + 0.14 * np.sin(a * 3 + i * 2)) for a in an] + [r], n=60)
+    bu.tube([(0.050, cy - 0.092, z - 0.196), (0.064, cy - 0.140, z - 0.25), (0.058, cy - 0.165, z - 0.34), (0.060, cy - 0.165, z - 0.48)], [0.024, 0.030, 0.034, 0.038], n=40)
+    bu.disp(lambda P: 0.6 - 2.6 * np.abs(fbm(P + 0.3 * fbm(P, 3.0, 8, 2)[:, None], 13.0, 31, 3)), -0.0065)
+    bu.disp(lambda P: np.sin(np.arctan2(P[:, 1] - cy, P[:, 0] - cx) * 58) * np.sin(P[:, 2] * 520), -0.0011)
+
+
+def abrigo(h, V, Vn, M, u, mat, tope=0.180, infla=0.022, seed=41):
+    """Prenda de torso: el cuerpo hinchado, con pliegues."""
+    ab = [f for f in h.group("body") if M[2] - 0.60 < V[f, 2].mean() < M[2] - tope * u and np.abs(V[f, 0]).max() < 0.34]
+    hon = fbm(V * [1, 1, 0.6] + 0.2 * fbm(V, 3.0, 8, 2)[:, None], 9.0, seed, 3)
+    return acaba("abrigo", V + Vn * (infla + 0.020 * (0.35 - np.abs(hon)))[:, None], ab, mat, 0.006, 2, suavis=3)
+
+
+def cuellera(h, V, Vn, M, mat, largo=0.046, n=34000):
+    """Cuello de piel sobre los hombros."""
+    cx = 0.0
+    arr = np.where((Vn[:, 2] > 0.15) & (V[:, 2] < M[2] - 0.10) & (V[:, 2] > M[2] - 0.40))[0]
+    kdc, pts = cKDTree(V[arr][:, :2]), []
+    for a in np.linspace(-0.56 * np.pi, 1.56 * np.pi, 44):
+        R = 0.112 + 0.012 * abs(np.cos(a))
+        x, y = cx + R * np.cos(a), M[1] + 0.082 - 0.92 * R * np.sin(a)
+        _, i = kdc.query([x, y], k=5)
+        pts.append((x, y - 0.012 * max(0, np.sin(a)), V[arr][i, 2].mean() + 0.022))
+    pts = np.array(pts)
+    pts[:, 2] = np.convolve(np.r_[[pts[0, 2]] * 3, pts[:, 2], [pts[-1, 2]] * 3], np.ones(7) / 7, "valid")
+    cu = h.part("cuellera", "cuero", hexc("#1d1518"), k=0.03, bone="chest")
+    cu.tube([tuple(q) for q in pts], [0.030] * len(pts), n=90)
+    v, f = cu.mesh(None, 0.007)
+    Q, N, _, _ = raices(v.astype(float), f, np.ones(len(v)), n, 21)
+
+    def pelaje(P):
+        d = P - [cx, M[1] + 0.082, 0]
+        d[:, 2] = -0.075 - 0.03 * np.sin(P[:, 0] * 90)
+        return d / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)
+    hebras("piel", mechon(Q, N, pelaje, largo, 9, 0.002, 0.65, 900, 0.35, 22, 0.30), mat, 0.00022)
+
+
+def luz_cara(c, az):
+    """Las luces de los dragones, a la medida de una cara."""
+    luz(c, az - 66, 40, 1.1, 0.24, 30, (1.0, 0.86, 0.70))
+    luz(c, az + 150, 34, 1.1, 0.34, 62, (1.0, 0.62, 0.36))
+    luz(c, az - 140, 30, 1.1, 0.30, 30, (1.0, 0.62, 0.36))
+    luz(c, az + 100, 14, 1.1, 0.36, 7, (0.55, 0.70, 1.0))
+    luz(c, az + 14, 6, 1.1, 0.5, 2.6, (0.95, 0.75, 0.62))
+    cielo((0.012, 0.010, 0.014), (0.10, 0.085, 0.10), (0.14, 0.15, 0.20), 0.6)
+
+
 # ---------------------------------------------------------------- Yesca
 def yesca(sal):
     """La vieja capitana que guía a quien juega: arrugas esculpidas, canas trenzadas, bufanda grana y cuello de piel."""
@@ -161,68 +241,16 @@ def yesca(sal):
     hebras("viento", mechon(Q, N, viento, 0.085 * u, 22, 0.002, 0.60, 7, 0.93, 16, 0.10), cana, 0.00010)
     Q, N, _, _ = raices(V, B, k["ceja"] * (1 - step(np.abs(V[:, 0]) / u, 0.040, 0.054)), 620, 5)
     hebras("cejas", mechon(Q, N, peina_ceja, 0.0088, 6, 0.0004, 0.25, 40, 0.90, 6, 0.16), pelo_mat((0.30, 0.27, 0.25), 0.3), 0.00012)
-    # trenza sobre el hombro
-    eje = spline(np.array([[0.020, 0.165, -0.060], [0.085, 0.120, -0.120], [0.128, 0.030, -0.170], [0.126, -0.045, -0.225], [0.110, -0.085, -0.300], [0.104, -0.100, -0.380], [0.102, -0.102, -0.460]]) * [-1, 1, 1] * u + M, 160)
-    tg = np.gradient(eje, axis=0)
-    tg /= np.linalg.norm(tg, axis=1, keepdims=True)
-    lado = np.cross(tg, [0.25, -1, 0.1])
-    lado /= np.linalg.norm(lado, axis=1, keepdims=True)
-    fuera = np.cross(lado, tg)
-    s, S = np.linspace(0, 1, len(eje)), []
-    for i in range(3):
-        fi = s * 2 * np.pi * 6.5 + i * 2 * np.pi / 3
-        c = eje + lado * (np.sin(fi) * 0.0115)[:, None] + fuera * (np.sin(2 * fi) * 0.0062)[:, None]
-        rr, an, e = 0.0078 * np.sqrt(rng.random(1500)), rng.random(1500) * 6.28, s[None, :] * 3.0
-        of = rr[:, None, None] * (np.cos(an[:, None] + e)[..., None] * lado[None] + np.sin(an[:, None] + e)[..., None] * fuera[None])
-        S.append(c[None] + of * (1 - 0.35 * s ** 3)[None, :, None] + rng.normal(size=(1500, 1, 3)) * 0.0004)
-    hebras("trenza", np.concatenate(S)[:, ::2], cana, 0.00017, 0.00012)
-    # aro en la oreja
-    oj = V[np.unique(np.concatenate([np.ravel(f) for f in B]))]
-    oj = oj[(oj[:, 0] < -0.066 * u) & (oj[:, 2] > M[2] - 0.075) & (oj[:, 2] < M[2] - 0.02) & (oj[:, 1] < M[1] + 0.11)]
-    lo = oj[np.argmin(oj[:, 2])]
-    barra("aro", [lo + np.array([-0.0035, 0.004 + 0.0085 * np.sin(q), -0.0055 + 0.0085 * np.cos(q)]) for q in np.linspace(0, 2 * np.pi, 40)], [0.0011] * 40, bronce(0.15))
-    # bufanda
-    z, cx, cy = M[2], 0.0, M[1] + 0.075
-    bu = h.part("bufanda", "lana", hexc("#5a0d1a"), k=0.010, bone="neck")
-    for i, (dz, rx, ry, r, inc) in enumerate(((-0.166, 0.070, 0.076, 0.020, 0.13), (-0.188, 0.084, 0.088, 0.023, -0.10), (-0.212, 0.098, 0.098, 0.025, 0.08))):
-        an = np.linspace(0, 2 * np.pi, 25)[:-1] + i
-        pts = [(cx + rx * np.cos(a), cy - ry * np.sin(a), z + dz * u - inc * 0.17 * np.sin(a) * 0.55 - 0.012 * np.cos(a * 2 + i)) for a in an]
-        bu.tube(pts + pts[:1], [r * (1 + 0.14 * np.sin(a * 3 + i * 2)) for a in an] + [r], n=60)
-    bu.tube([(0.050, cy - 0.092, z - 0.196), (0.064, cy - 0.140, z - 0.25), (0.058, cy - 0.165, z - 0.34), (0.060, cy - 0.165, z - 0.48)], [0.024, 0.030, 0.034, 0.038], n=40)
-    bu.disp(lambda P: 0.6 - 2.6 * np.abs(fbm(P + 0.3 * fbm(P, 3.0, 8, 2)[:, None], 13.0, 31, 3)), -0.0065)
-    bu.disp(lambda P: np.sin(np.arctan2(P[:, 1] - cy, P[:, 0] - cx) * 58) * np.sin(P[:, 2] * 520), -0.0011)
+    trenza(M, u, rng, cana)
+    aro(V, B, M, u)
+    bufanda(h, M, u)
     sculpt(h, None, 0.0030)
     # abrigo de mar: el cuerpo hinchado, con pliegues, y cuello de piel encima
     Vn = normales(V, tri(h.group("body")))
-    ab = [f for f in h.group("body") if M[2] - 0.60 < V[f, 2].mean() < M[2] - 0.180 * u and np.abs(V[f, 0]).max() < 0.34]
-    hon = fbm(V * [1, 1, 0.6] + 0.2 * fbm(V, 3.0, 8, 2)[:, None], 9.0, 41, 3)
-    acaba("abrigo", V + Vn * (0.022 + 0.020 * (0.35 - np.abs(hon)))[:, None], ab, pano((0.052, 0.040, 0.058), 1.0, 0.35), 0.006, 2, suavis=3)
-    arr = np.where((Vn[:, 2] > 0.15) & (V[:, 2] < M[2] - 0.10) & (V[:, 2] > M[2] - 0.40))[0]
-    kdc, pts = cKDTree(V[arr][:, :2]), []
-    for a in np.linspace(-0.56 * np.pi, 1.56 * np.pi, 44):
-        R = 0.112 + 0.012 * abs(np.cos(a))
-        x, y = cx + R * np.cos(a), M[1] + 0.082 - 0.92 * R * np.sin(a)
-        _, i = kdc.query([x, y], k=5)
-        pts.append((x, y - 0.012 * max(0, np.sin(a)), V[arr][i, 2].mean() + 0.022))
-    pts = np.array(pts)
-    pts[:, 2] = np.convolve(np.r_[[pts[0, 2]] * 3, pts[:, 2], [pts[-1, 2]] * 3], np.ones(7) / 7, "valid")
-    cu = h.part("cuellera", "cuero", hexc("#1d1518"), k=0.03, bone="chest")
-    cu.tube([tuple(q) for q in pts], [0.030] * len(pts), n=90)
-    v, f = cu.mesh(None, 0.007)
-    Q, N, _, _ = raices(v.astype(float), f, np.ones(len(v)), 34000, 21)
-
-    def pelaje(P):
-        d = P - [cx, M[1] + 0.082, 0]
-        d[:, 2] = -0.075 - 0.03 * np.sin(P[:, 0] * 90)
-        return d / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)
-    hebras("piel", mechon(Q, N, pelaje, 0.046, 9, 0.002, 0.65, 900, 0.35, 22, 0.30), pelo_mat((0.018, 0.012, 0.011), 0.0, 0.45), 0.00022)
+    abrigo(h, V, Vn, M, u, pano((0.052, 0.040, 0.058), 1.0, 0.35))
+    cuellera(h, V, Vn, M, pelo_mat((0.018, 0.012, 0.011), 0.0, 0.45))
     c, az = M + np.array([0.0, 0.03, -0.052]) * u, -24
-    luz(c, az - 66, 40, 1.1, 0.24, 30, (1.0, 0.86, 0.70))
-    luz(c, az + 150, 34, 1.1, 0.34, 62, (1.0, 0.62, 0.36))
-    luz(c, az - 140, 30, 1.1, 0.30, 30, (1.0, 0.62, 0.36))
-    luz(c, az + 100, 14, 1.1, 0.36, 7, (0.55, 0.70, 1.0))
-    luz(c, az + 14, 6, 1.1, 0.5, 2.6, (0.95, 0.75, 0.62))
-    cielo((0.012, 0.010, 0.014), (0.10, 0.085, 0.10), (0.14, 0.15, 0.20), 0.6)
+    luz_cara(c, az)
     foto(sal, "yesca", c, az, 2, 0.40, M + np.array([0, -0.02, 0]), (150, 74, 34), 23)
 
 

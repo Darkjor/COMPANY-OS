@@ -71,7 +71,7 @@ describe("órdenes torcidas", () => {
       for (const u of ["arquero", "constructor", "__proto__"]) await go("send", { ...camp, army: JSON.parse(`{"${u}":${JSON.stringify(x)}}`) });
       for (const op of ["recall", "go", "fight", "replay", "corJoin", "corLeave", "corHelp", "cor", "flag"]) await go(op, { id: x, i: x, orders: x, on: x });
       for (const op of ["map", "spied", "quench"]) await go(op, { q: x, r: x, d: x });
-      for (const op of ["spin", "chest"]) await go(op, { i: x, n: x });
+      for (const op of ["spin", "chest", "face"]) await go(op, { i: x, n: x });
       for (const op of ["home", "seek", "say", "mute", "corNew", "corEdit", "corAnswer", "corRole", "corAsk", "name", "chat"]) await go(op, { w: x, name: x, text: x, uid: x, on: x, tag: x, desc: x, open: x, b: x, ch: x, role: x, yes: x, form: x });
       await go("cmd", { l: x, i: x });
       await go(String(x), {});
@@ -377,7 +377,7 @@ describe("a lo loco", () => {
         ["quench", { q: c.lit[0]?.q ?? 1, r: c.lit[0]?.r ?? 1 }],
         ["corNew", { name: `Cuerda ${i}`, tag: `T${i}` }], ["corJoin", { id: o.s.cor?.id ?? "x" }], ["corLeave", {}], ["corEdit", { desc: "a", open: true }], ["corHelp", {}], ["corAsk", { b: c.builds[0]?.b }], ["corRole", { uid: o.s.me.uid, role: any([0, 1, 2]) }],
         ["spin", {}], ["chest", { i: any([`c${i}`, "igual"]), n: any([1, 1, 3]) }],
-        ["name", { name: `Gente ${i}` }], ["say", { ch: any(["w", "c"]), text: `hola ${i}` }], ["reports", {}], ["rank", {}], ["map", { q: p.s.me.q, r: p.s.me.r, d: 9 }],
+        ["name", { name: `Gente ${i}` }], ["face", { n: i % 10 }], ["say", { ch: any(["w", "c"]), text: `hola ${i}` }], ["reports", {}], ["rank", {}], ["map", { q: p.s.me.q, r: p.s.me.r, d: 9 }],
       ]);
       const r = await p.do(op, b);
       if (BROKE.test(r.err ?? "") || r.auth) errs.push(`${i} ${op} ${JSON.stringify(b)} → ${r.err}`);

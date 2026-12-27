@@ -20,6 +20,7 @@ import { Icon } from "./icons.tsx";
 import { ago, Bar, bg, cells, Costs, dur, Face, fmt, full, pct, Rows, Sheet, Slide, span, Squad, Sure, Switch, tall, Tell } from "./kit.tsx";
 import { Minis, Rivals, RIVALS_KEY } from "./libro.tsx";
 import { isDown, leads, map, nav, near, type Hint } from "./nav.ts";
+import { Cara } from "./quien.tsx";
 
 const SAY: Record<string, string> = {
   camp: "Los que salieron del agua y no encontraron el camino de vuelta. Guardan lo que le quitaron a otros.",
@@ -49,7 +50,7 @@ export function Sitio({ q, r, h }: { q: number; r: number; h: Hint | null }) {
     if (mine) {
       return (
         <Sheet title={s.me.name} lvl={`Fortaleza ${c.b.fortaleza}`} art={art} short foot={<button type="button" class="btn rojo ancho" onClick={() => nav.go("city")}>Entrar a mi ciudad</button>}>
-          <Rows l={[["Poder", full(power(c))], ["Tu luz llega a", cells(reachOf(c))], c.shield > now && ["Tregua", dur(c.shield - now)]]} />
+          <div class="vive"><Cara n={s.me.face} s={84} c="oro" /><Rows l={[["Poder", full(power(c))], ["Tu luz llega a", cells(reachOf(c))], c.shield > now && ["Tregua", dur(c.shield - now)]]} /></div>
         </Sheet>
       );
     }
@@ -68,7 +69,7 @@ export function Sitio({ q, r, h }: { q: number; r: number; h: Hint | null }) {
         }
       >
         <div class="pila">
-          <Rows l={[["Poder", V.pow ? full(V.pow) : "Sin datos"], ["Distancia", cells(far)], !ally && ["Vuelo del halcón", span(scoutSecs(far, bonus(c, "cetreria")) * 1000)]]} />
+          <div class="vive">{V.bot ? null : <Cara n={V.face} s={84} c={ally ? "verde" : "rojo"} />}<Rows l={[["Poder", V.pow ? full(V.pow) : "Sin datos"], ["Distancia", cells(far)], !ally && ["Vuelo del halcón", span(scoutSecs(far, bonus(c, "cetreria")) * 1000)]]} /></div>
           {ally ? <Tell n="cordada" c="verde">Es de tu Cordada. No se atacan entre ustedes.</Tell> : null}
           {V.bot && !ally ? <Tell n="info">Esta ciudad la gobierna el mundo, no una persona.</Tell> : null}
           {calm ? <Tell n="escudo">Está en tregua por {dur(V.shield - now)}.</Tell> : null}

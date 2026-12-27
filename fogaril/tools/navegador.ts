@@ -146,6 +146,22 @@ async function session(b: Browser, s: (typeof SIZES)[number], sheets: boolean): 
     await p.waitForTimeout(300);
   }
   await p.getByRole("button", { name: "Jugar" }).first().click();
+  await p.waitForSelector(".subida", { timeout: 20_000 });
+  await p.waitForTimeout(700);
+  if (sheets) {
+    // quién sube la montaña: los ocho se pueden tocar, y nada se corta
+    for (let i = 0; i < 8; i++) {
+      const why = await press(p, s.touch, `.gente button:nth-child(${i + 1})`);
+      if (why) bad.add(`personaje ${i + 1}: ${why}`);
+      await p.waitForTimeout(120);
+    }
+    const v = await p.evaluate(look);
+    for (const x of v.cut) bad.add(`texto cortado «${x}» al escoger personaje`);
+    for (const x of v.main) bad.add(`botón «${x.text}» ${x.bad} al escoger personaje`);
+    await photo("personaje");
+  }
+  const up = await press(p, s.touch, ".subida .btn.rojo");
+  if (up) bad.add(`«Subir la montaña»: ${up}`);
   await p.waitForSelector(".velo", { timeout: 20_000 });
   if (sheets) {
     await tour(p, s.touch, bad, photo);

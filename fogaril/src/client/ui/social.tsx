@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { armyCount, BUILDINGS, LINES, STAGES, stageOf, TROOPS } from "../../core/data.ts";
 import { ROLES, type CorRow, type CorView, type Msg, type RankRow, type Report } from "../../core/net.ts";
 import type { BuildingId } from "../../core/types.ts";
+import { caraOf } from "../../core/caras.ts";
 import { app } from "../app.ts";
 import { snd } from "../audio/sound.ts";
 import { Icon, type IconName } from "./icons.tsx";
@@ -12,6 +13,7 @@ import { advise } from "../../core/contras.ts";
 import { RUINS } from "../../core/libro.ts";
 import { list, Rivals, RIVALS_KEY } from "./libro.tsx";
 import { nav, placeAt } from "./nav.ts";
+import { Cara } from "./quien.tsx";
 
 const who = (x: { name: string; tag?: string }): string => `${x.tag ? `[${x.tag}] ` : ""}${x.name}`;
 
@@ -94,6 +96,7 @@ function Mine({ tab, id }: { tab: number; id: string }) {
               <h3>Quieren entrar</h3>
               {v.req.map((x) => (
                 <div key={x.uid} class="renglon">
+                  <Cara n={caraOf(x.uid, x.face)} />
                   <span class="crece"><b>{x.name}</b><small class="linea">Poder {fmt(x.pow)}</small></span>
                   <button type="button" class="mm" aria-label={`Rechazar a ${x.name}`} onClick={() => act("corAnswer", { uid: x.uid, yes: false })}><Icon n="no" s={18} /></button>
                   <button type="button" class="mm" aria-label={`Aceptar a ${x.name}`} onClick={() => act("corAnswer", { uid: x.uid, yes: true })}><Icon n="si" s={18} /></button>
@@ -105,7 +108,7 @@ function Mine({ tab, id }: { tab: number; id: string }) {
             {[...v.mem].sort((a, b) => b.role - a.role || b.pow - a.pow).map((m) => (
               <div key={m.uid} class="carta sin">
                 <button type="button" class="renglon" aria-expanded={open === m.uid} onClick={() => setOpen(open === m.uid ? "" : m.uid)}>
-                  <span class={`sello ${m.role === 2 ? "oro" : m.role ? "verde" : ""}`}><Icon n={m.role === 2 ? "estrella" : "persona"} /></span>
+                  <Cara n={caraOf(m.uid, m.face)} c={m.role === 2 ? "oro" : m.role ? "verde" : ""} />
                   <span class="crece"><b>{m.name}</b><small class="linea">{ROLES[m.role]} · {ago(m.seen)}</small></span>
                   <span class="num">{fmt(m.pow)}</span>
                 </button>
@@ -149,7 +152,8 @@ function Chat({ ch }: { ch: "w" | "c" }) {
   const [l, set] = useState<Msg[] | null>(null);
   const [text, setText] = useState("");
   const [open, setOpen] = useState("");
-  const end = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const seen = useRef(false);
   useEffect(() => {
     let live = true;
     const load = (): void => void app.op("chat", { ch }, true).then((r) => live && r.chat && set(r.chat));
@@ -160,8 +164,14 @@ function Chat({ ch }: { ch: "w" | "c" }) {
       clearInterval(t);
     };
   }, [ch]);
-  const last = l?.[l.length - 1]?.id;
-  useEffect(() => end.current?.scrollIntoView({ block: "end" }), [last]);
+  const last = l?.[l.length - 1];
+  useEffect(() => {
+    const b = box.current?.closest(".cuerpo");
+    if (!b || !last) return;
+    // quien está leyendo lo de arriba no pierde su lugar cuando alguien escribe
+    if (!seen.current || last.uid === s.me.uid || b.scrollHeight - b.scrollTop - b.clientHeight < 240) b.scrollTop = b.scrollHeight;
+    seen.current = true;
+  }, [last?.id]);
   const say = (e: Event): void => {
     e.preventDefault();
     const t = text.trim();
@@ -170,11 +180,11 @@ function Chat({ ch }: { ch: "w" | "c" }) {
     void app.op("say", { ch, text: t }).then((r) => (r.chat ? set(r.chat) : setText(t)));
   };
   return (
-    <div class="charla">
+    <div class="charla" ref={box}>
       {l && !l.filter((m) => !s.me.mute.includes(m.uid)).length ? <p class="vacio">Nadie ha dicho nada todavía.</p> : null}
       {l?.filter((m) => !s.me.mute.includes(m.uid)).map((m) => (
         <div key={m.id} class={`mensaje ${m.uid === s.me.uid ? "mio" : ""}`} onClick={() => m.uid !== s.me.uid && setOpen(open === m.id ? "" : m.id)}>
-          {m.uid === s.me.uid ? null : <span class="quien">{who(m)}<time>{ago(m.t)}</time></span>}
+          {m.uid === s.me.uid ? null : <span class="quien"><Cara n={caraOf(m.uid, m.face)} s={30} />{who(m)}<time>{ago(m.t)}</time></span>}
           {m.text}
           {open === m.id ? (
             <span class="botones bajo">
@@ -185,7 +195,6 @@ function Chat({ ch }: { ch: "w" | "c" }) {
           ) : null}
         </div>
       ))}
-      <div ref={end} />
       <form class="escribe pegado" onSubmit={say}>
         <input class="campo" maxLength={220} placeholder="Escribe algo" value={text} aria-label="Mensaje" onInput={(e) => setText(e.currentTarget.value)} />
         <button type="submit" class="mm" aria-label="Enviar" disabled={!text.trim()}><Icon n="enviar" s={20} /></button>
@@ -233,13 +242,14 @@ export function Rango() {
   const [t, setT] = useState(0);
   const [v, set] = useState<{ rank: RankRow[]; cors: CorRow[] } | null>(null);
   useEffect(() => void app.op("rank").then((r) => set({ rank: r.rank ?? [], cors: r.cors ?? [] })), []);
-  const rows = v ? (t ? v.cors.map((x) => ({ id: x.id, name: who(x), val: x.pow, note: `${x.n} personas`, me: x.id === s.cor?.id })) : v.rank.map((x) => ({ id: x.uid, name: who(x), val: x.val, note: `Fortaleza ${x.fort}`, me: x.uid === s.me.uid }))) : [];
+  const rows = v ? (t ? v.cors.map((x) => ({ id: x.id, name: who(x), val: x.pow, note: `${x.n} personas`, me: x.id === s.cor?.id, face: -1 })) : v.rank.map((x) => ({ id: x.uid, name: who(x), val: x.val, note: `Fortaleza ${x.fort}`, me: x.uid === s.me.uid, face: x.face }))) : [];
   return (
     <Sheet title="Clasificación" tabs={["Ciudades", "Cordadas"]} tab={t} onTab={setT}>
       <div class="lista">
         {rows.map((x, i) => (
           <button key={x.id} type="button" class={`renglon ${x.me ? "elegido" : ""}`} disabled={!!t} onClick={() => void nav.meet({ uid: x.id })}>
             <span class={`sello ${i < 3 ? "oro" : ""}`}><b class="num">{i + 1}</b></span>
+            {x.face < 0 ? null : <Cara n={x.face} s={44} />}
             <span class="crece"><b>{x.name}</b><small class="linea">{x.note}</small></span>
             <b class="num">{fmt(x.val)}</b>
             {t ? null : <Icon n="der" s={18} />}
@@ -303,7 +313,7 @@ export function Informes({ id }: { id?: string | undefined }) {
           ) : undefined
         }
       >
-        <p class="nota chica">{ago(r.t)}</p>
+        {r.face === undefined ? <p class="nota chica">{ago(r.t)}</p> : <div class="fila"><Cara n={r.face} s={56} c={ICON[r.k][1]} /><p class="nota chica">{ago(r.t)}</p></div>}
         {y ? (
           <div class="pila bloque">
             {r.text ? <Tell n="ojo">{r.text}</Tell> : null}
@@ -324,7 +334,7 @@ export function Informes({ id }: { id?: string | undefined }) {
       <div class="lista">
         {l?.map((x) => (
           <button key={x.id} type="button" class="renglon" onClick={() => nav.open({ k: "informes", id: x.id }, true)}>
-            <span class={`sello ${x.k === "marea" ? (x.text === "win" ? "oro" : "rojo") : ICON[x.k][1]}`}><Icon n={ICON[x.k][0]} /></span>
+            {x.face === undefined ? <span class={`sello ${x.k === "marea" ? (x.text === "win" ? "oro" : "rojo") : ICON[x.k][1]}`}><Icon n={ICON[x.k][0]} /></span> : <Cara n={x.face} c={ICON[x.k][1]} />}
             <span class="crece"><b>{headOf(x)}</b><small class="linea">{ago(x.t)}{x.loot ? ` · botín ${fmt(Object.values(x.loot).reduce((a, b) => a + (b ?? 0), 0))}` : ""}</small></span>
             {x.seen ? null : <span class="aviso num quieto">!</span>}
           </button>

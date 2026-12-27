@@ -254,7 +254,7 @@ def escena(tmp):
         R.use_border = R.use_crop_to_border = True
         R.border_min_x, R.border_max_x, R.border_min_y, R.border_max_y = x0, x1, 1 - y1, 1 - y0
         return shoot(os.path.join(tmp, "recorte.png"), (px, px * 15 // 16), mu)
-    shoot(os.path.join(tmp, "portada.png"), (px, px * 15 // 16), mu)
+    shoot(os.path.join(tmp, "portada.png"), (px, px * 15 // 16), mu, franjas=16 if fina else 1)
     print("portada lista", flush=True)
 
 
