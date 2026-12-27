@@ -1,6 +1,8 @@
 """Pasa los renders a public/arte en WebP y escribe src/client/piezas.json con medidas y posiciones.
 
 python publica.py carpeta_de_renders      (usa la versión final; si aún no existe, la previa)
+
+Se suma a lo ya publicado: basta con que la carpeta traiga las piezas nuevas.
 """
 import json
 import os
@@ -33,14 +35,16 @@ def aclara(im, k=1.4, g=0.86):
 
 def main(R):
     from sprites import U
-    pz = dict(ciudad={}, mapa={}, uni={}, dra={}, campo=[], ret=[], ico=[], anexos=[])
+    lista = os.path.join(AQUI, "..", "src", "client", "piezas.json")
+    pz = json.load(open(lista)) if os.path.exists(lista) else dict(ciudad={}, mapa={}, uni={}, dra={}, campo=[], ret=[], ico=[], anexos=[])
     tot = 0
     # ciudad: todo en píxeles de la base a 2048
     fin = os.path.join(R, "ciudad", "base.png")
-    b = Image.open(fin).convert("RGBA")
-    if b.width != FINAL:
-        b = b.resize((FINAL, FINAL * 5 // 4), Image.LANCZOS)
-    tot += guarda(b, "ciudad/base", 84)
+    if os.path.exists(fin):
+        b = Image.open(fin).convert("RGBA")
+        if b.width != FINAL:
+            b = b.resize((FINAL, FINAL * 5 // 4), Image.LANCZOS)
+        tot += guarda(b, "ciudad/base", 84)
     for e in [*(x + str(t) for x in EDIF for t in (1, 2, 3)), "andamio1"]:
         for d in ("fin", "prev"):
             p = os.path.join(R, "ciudad", d, e)
@@ -95,7 +99,7 @@ def main(R):
             pz["uni"][u] = dict(m=m, c=px, z=zc)
     # dragones
     q = os.path.join(R, "juego")
-    for f in sorted(os.listdir(q)):
+    for f in sorted(os.listdir(q)) if os.path.isdir(q) else []:
         if f.endswith("_vuelo.webp"):
             im = Image.open(os.path.join(q, f)).convert("RGBA")
             tot += guarda(aclara(im), "dra/" + f[:-5], 82)
@@ -120,7 +124,7 @@ def main(R):
                 tot += guarda(Image.open(os.path.join(q, f)), k + "/" + n, 84)
                 if n not in pz[k]:
                     pz[k].append(n)
-    json.dump(pz, open(os.path.join(AQUI, "..", "src", "client", "piezas.json"), "w"), ensure_ascii=False, separators=(",", ":"))
+    json.dump(pz, open(lista, "w"), ensure_ascii=False, separators=(",", ":"))
     print("total", tot // 1024, "KB", {k: len(v) for k, v in pz.items()})
 
 

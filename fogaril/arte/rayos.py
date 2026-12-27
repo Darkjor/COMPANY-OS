@@ -286,6 +286,21 @@ ESCENAS = {
 }
 
 
+# escenas largas: distancia de la cámara, desde y hasta dónde buscar, y altura del piso que recibe sombra
+MARCO = {}
+# dirección, color, fuerza y si proyecta sombra: clave, contraluz y relleno
+LUCES = [((-0.62, -0.55, 0.8), (1.0, 0.86, 0.7), 1.15, True), ((0.5, 0.85, 0.55), (1.0, 0.62, 0.38), 1.5, False), ((0.9, -0.5, 0.05), (0.4, 0.46, 0.75), 0.2, False)]
+
+
+def penumbra(campo, p, L, n=26, k=9, hasta=0.2):
+    som, s = np.ones(len(p), F), np.full(len(p), 0.03, F)
+    for _ in range(n):
+        d = campo(p + L * s[:, None])[0]
+        som = np.minimum(som, np.clip(k * d / s, 0, 1))
+        s += np.clip(d, 0.02, hasta)
+    return som
+
+
 def franja(a):
     nombre, w, h, y0, y1 = a
     campo, piel, alto, inc, cen, abajo = ESCENAS[nombre]
@@ -295,9 +310,10 @@ def franja(a):
     yy, xx = np.mgrid[y0:y1, 0:w].astype(F)
     X = ((xx + 0.5) / w * 2 - 1) * alto * w / h
     Y = (1 - (yy + 0.5) / h * 2) * alto
-    ro = X.reshape(-1, 1) * np.array([1, 0, 0], F) + Y.reshape(-1, 1) * arr + np.array(cen, F) - al * 5
+    lejos, desde, hasta, piso = MARCO.get(nombre, (5, 2.6, 8.5, None))
+    ro = X.reshape(-1, 1) * np.array([1, 0, 0], F) + Y.reshape(-1, 1) * arr + np.array(cen, F) - al * lejos
     n = len(ro)
-    t = np.full(n, 2.6, F)
+    t = np.full(n, desde, F)
     vivo = np.arange(n)
     toca = np.zeros(n, bool)
     for _ in range(130):
@@ -305,7 +321,7 @@ def franja(a):
         t[vivo] += d
         fin = d < 0.0012
         toca[vivo[fin]] = True
-        vivo = vivo[~fin & (t[vivo] < 8.5)]
+        vivo = vivo[~fin & (t[vivo] < hasta)]
         if not len(vivo):
             break
     out = np.zeros((n, 4), F)
@@ -326,16 +342,10 @@ def franja(a):
         ao = np.clip(ao, 0.05, 1)
         V = -al
         col = alb * (np.array([0.085, 0.08, 0.125]) * (0.6 + 0.4 * N[:, 2:3])) * ao[:, None]
-        for L, c, f, sombra in (((-0.62, -0.55, 0.8), (1.0, 0.86, 0.7), 1.15, True), ((0.5, 0.85, 0.55), (1.0, 0.62, 0.38), 1.5, False), ((0.9, -0.5, 0.05), (0.4, 0.46, 0.75), 0.2, False)):
+        for L, c, f, sombra in LUCES:
             L = nor(np.array(L, F))
             nl = np.clip(N @ L, 0, 1)
-            som = np.ones(len(p), F)
-            if sombra:
-                s = np.full(len(p), 0.03, F)
-                for _ in range(26):
-                    d = campo(p + N * 0.01 + L * s[:, None])[0]
-                    som = np.minimum(som, np.clip(9 * d / s, 0, 1))
-                    s += np.clip(d, 0.02, 0.2)
+            som = penumbra(campo, p + N * 0.01, L) if sombra else 1
             H = nor(L + V)
             po = 2 / np.maximum(rug, 0.08) ** 3
             sp = esp * (po + 8) / 25 * np.clip(N @ H, 0, 1) ** po
@@ -346,6 +356,16 @@ def franja(a):
             col += (alb * 2.2 + 0.012) * np.array([1.0, 0.36, 0.1]) * (sube * abajo * 1.7)[:, None]
         out[k, :3] = col + luz
         out[k, 3] = 1
+    if piso is not None:
+        q = np.flatnonzero(~toca)
+        g = ro[q] + al * ((piso - ro[q, 2]) / al[2])[:, None]
+        g[:, 2] += 0.004
+        som = penumbra(campo, g, nor(np.array((-0.62, -0.55, 0.8), F)), 34, 7, 0.16)
+        cerca = np.clip(campo(g)[0] / 0.12, 0, 1)
+        out[q, :3] = np.array([0.012, 0.009, 0.016])
+        # la sombra se desvanece antes de la orilla de la imagen
+        orilla = np.minimum(suave(1, 0.72, np.abs(X.ravel()[q]) / (alto * w / h)), 1) if h > w else suave(1, 0.8, np.abs(Y.ravel()[q]) / alto)
+        out[q, 3] = np.clip(0.5 * (1 - som) + 0.4 * (1 - cerca) ** 2, 0, 0.62) * orilla
     return y0, out.reshape(y1 - y0, w, 4)
 
 

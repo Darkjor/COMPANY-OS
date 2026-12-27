@@ -16,9 +16,9 @@ Actualizado el 27 de diciembre de 2026.
    - `uni/golem`: usa la del gigante en gris.
    - `dra/`: etapas 2 y 4 de los tres linajes (usa la 3).
    - `ciudad/`: niveles que faltan de varios edificios (usa el más cercano).
-   - `ico/`: comida, madera, piedra, hierro y ascuas (usa iconos dibujados).
-   - `anexos/`: huevo, Yesca, muros de batalla.
-   Se publican con `arte/publica.py`, que actualiza `src/client/piezas.json`.
+   - `anexos/yesca`: el retrato de Yesca (usa un icono).
+   Se esculpen con Blender (`arte/LINEA.md`) y se publican con `arte/publica.py`, que suma lo nuevo a `src/client/piezas.json`.
+   El huevo y los recursos salen de `arte/rayos.py` y los muros de batalla de `arte/muros.py`, solo con numpy y Pillow.
 3. **Publicar.** Espera el sí del dueño: base en Supabase y proyecto en Vercel. Pasos en el README.
 
 ## Decisiones del dueño

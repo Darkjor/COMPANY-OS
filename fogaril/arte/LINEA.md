@@ -110,4 +110,5 @@ Reglas que comparten:
 ## Instalación
 
 Python 3.11 con `bpy==4.5.9`, `numpy`, `scipy`, `scikit-image` y `pillow`. Todo corre en procesador, sin tarjeta gráfica.
+Las piezas chicas (`rayos.py`: huevo y recursos; `muros.py`: muros de batalla) solo piden `numpy` y `pillow`.
 Con `HILOS=1` por proceso se pueden lanzar tantos a la vez como núcleos haya.

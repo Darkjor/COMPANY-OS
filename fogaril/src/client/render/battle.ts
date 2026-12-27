@@ -535,9 +535,22 @@ export class BattleScene implements Scene {
     if (have) {
       const im = g.img(url(name));
       const [cx, cy] = this.at(0, y);
-      const W = this.wide ? 9 : 44;
-      const H = im.ok ? (W * im.h) / im.w : W;
-      g.draw(im, cx + jx, cy, W, H, this.wide && w.side === 1 ? 1 : 0, 0, this.wide && w.side === 1 ? 0 : 1, 1, 1, hit > 0 ? [1 + hit * 0.4, 1 + hit * 0.2, 1] : null);
+      const L = this.wide ? 36 : 44; // lo que cubre la imagen a lo largo
+      const H = this.wide ? 9 : im.ok ? (L * im.h) / im.w : 13;
+      const flip = this.wide && w.side === 1;
+      const col: Color | null = hit > 0 ? [1 + hit * 0.4, 1 + hit * 0.2, 1] : null;
+      const put = (o: number, a: number, b: number): void =>
+        this.wide ? g.draw(im, cx + jx, cy + o, H, L * (b - a), flip ? 1 : 0, a, flip ? 0 : 1, b, 1, col) : g.draw(im, cx + jx + o, cy, L * (b - a), H, a, 0, b, 1, 1, col);
+      put(0, 0, 1);
+      // en pantallas largas el muro sigue: se repite el último tramo, de torreón a torreón
+      const v = this.view;
+      const T = 9.36 * (this.wide ? SQ : 1);
+      const k = T / L;
+      const far = (this.wide ? Math.max(v.oy, v.H - v.oy) : Math.max(v.ox, v.W - v.ox)) / v.z;
+      for (let o = L / 2 + T / 2, i = 0; o - T / 2 < far && i < 8; o += T, i++) {
+        put(o, 1 - k, 1);
+        put(-o, 0, k);
+      }
       return;
     }
     for (let i = -10; i <= 10; i++) {
