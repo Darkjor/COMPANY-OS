@@ -43,3 +43,11 @@ En la máquina del dueño se revisa y se une con `git fetch` + `git merge origin
 **12 dic, máquina del dueño:** rama unida a `main` con `npm test` completo en Node 24 (194 de 194).
 Corregido al unir: `claude --agent` no precarga `skills:` (los subagentes sí), así que `npm run spawn`
 pasa el texto de los skills con `--append-system-prompt`.
+
+## Rama `claude/modest-clarke-2l5jxe` (juego Fogaril, en proceso)
+
+- Qué es: juego de estrategia multijugador para el navegador, en `fogaril/`. No toca nada de `src/`, `web/` ni `hats/`.
+- Qué hay: el motor de batalla y los datos (`fogaril/src/core`) y las herramientas para esculpir y pintar el arte
+  (`fogaril/arte`, en Python con Blender como módulo, `bpy` 4.5.9 y Python 3.11). Todavía no se puede jugar.
+- Qué se probó: `npx tsc --noEmit -p .` dentro de `fogaril/` pasa. Aún no hay pruebas del motor, ni servidor ni pantallas.
+- Decisión del dueño: el arte se hace aquí, no con un generador de imágenes. Los dragones son el centro del juego.

@@ -1,0 +1,106 @@
+export type Res = "viv" | "mad" | "pie";
+export type Coin = Res | "asc";
+export type Bag = Record<Coin, number>;
+export type Cost = Partial<Bag>;
+
+export type BuildingId =
+  | "nido" | "hogar" | "bancal" | "serreria" | "cantera" | "caserio"
+  | "patio" | "saberes" | "alhondiga" | "cura" | "atalaya" | "baluarte";
+export type TroopId = "peon" | "hondero" | "piquero" | "cabrero" | "farolero" | "tronador" | "coloso" | "quebranta";
+export type FoeId = "errante" | "arponero" | "lebrel" | "quillero" | "campanera" | "alcaravan" | "varado" | "sargazo" | "farera" | "anclas" | "nacar";
+export type UnitId = TroopId | FoeId;
+export type Army = Partial<Record<UnitId, number>>;
+export type KnowId =
+  | "bancales" | "sierras" | "vetas" | "andamios" | "despensa" | "disciplina"
+  | "temple" | "corazas" | "punteria" | "herraduras" | "vendajes" | "arrullo" | "fuelle" | "escamas";
+export type LineId = "brasa" | "basalto" | "tormenta";
+export type FormId = "muro" | "cuna" | "abanico";
+
+export interface BuildJob { p: number; b: BuildingId; l: number; t0: number; t1: number }
+/** Tanda de tropa: salen de una en una cada `per` ms. */
+export interface TrainJob { u: TroopId; n: number; got: number; t0: number; per: number }
+export interface StudyJob { id: KnowId; l: number; t0: number; t1: number }
+export interface HealJob { a: Army; t0: number; t1: number }
+
+export interface Dragon {
+  name: string;
+  born: boolean;
+  lvl: number;
+  xp: number;
+  line: LineId | null;
+  /** Salud de 0 a 1. */
+  hp: number;
+  /** Fuera de casa, en una marcha. */
+  out: boolean;
+  /** Escamas ganadas contra Nácar. */
+  esc: number;
+}
+
+export interface Counters {
+  camp: number; campL: number; beacon: number; train: number; feed: number; study: number;
+  direct: number; skill: number; ruin: number; hold: number; pvp: number; scout: number; boss: number; tide: number; send: number;
+}
+
+/** Fogaril en poder de la ciudad: q, r, recurso y nivel. */
+export interface Lit { q: number; r: number; k: Res; l: number }
+
+export interface City {
+  v: number;
+  /** Último instante calculado (ms). */
+  t: number;
+  born: number;
+  bag: Bag;
+  /** Índice de parcela → [edificio, nivel]. La 0 es el Nido y la 1 el Hogar. */
+  plots: [BuildingId | null, number][];
+  builds: BuildJob[];
+  troops: Army;
+  hurt: Army;
+  train: TrainJob[];
+  heal: HealJob | null;
+  know: Partial<Record<KnowId, number>>;
+  study: StudyJob | null;
+  dragon: Dragon;
+  quest: number;
+  c: Counters;
+  day: { d: number; base: Counters; ok: boolean[] };
+  tide: { best: number; next: number };
+  lit: Lit[];
+  ruins: string[];
+  /** Tregua: hasta cuándo nadie puede atacar la ciudad. */
+  shield: number;
+  /** Tropa resguardada: no defiende, pero tampoco cae. */
+  hide: boolean;
+  /** Tropas fuera de casa; cuentan para el aforo. */
+  away: number;
+  boss: { n: number; used: number; dmg: number; next: number; paid: number };
+}
+
+export type CityCmd =
+  | { t: "hatch"; name: string }
+  | { t: "dragonName"; name: string }
+  | { t: "build"; p: number; b: BuildingId }
+  | { t: "up"; p: number }
+  | { t: "raze"; p: number }
+  | { t: "rush"; k: "build" | "train" | "study" | "heal"; i: number }
+  | { t: "train"; u: TroopId; n: number }
+  | { t: "dismiss"; u: TroopId; n: number }
+  | { t: "heal" }
+  | { t: "study"; id: KnowId }
+  | { t: "feed"; n: number }
+  | { t: "line"; id: LineId }
+  | { t: "quest" }
+  | { t: "daily"; i: number }
+  | { t: "hide"; on: boolean };
+
+export type CityEvent =
+  | { k: "built"; b: BuildingId; l: number; p: number }
+  | { k: "trained"; u: TroopId; n: number }
+  | { k: "studied"; id: KnowId; l: number }
+  | { k: "healed"; n: number }
+  | { k: "dragonUp"; l: number };
+
+/** Error con mensaje para el jugador. */
+export class GameError extends Error {}
+export const fail = (m: string): never => {
+  throw new GameError(m);
+};
