@@ -3,7 +3,11 @@
  * sobre Postgres. Cada documento tiene unas pocas columnas para buscar (w, a, b, n) y el resto va en JSON.
  */
 export interface Row<T = unknown> { id: string; w: string; a: string; b: string; n: number; d: T }
-export interface Find { w?: string; a?: string | string[]; b?: string | string[]; min?: number; max?: number; desc?: boolean; limit?: number }
+export interface Find {
+  w?: string; a?: string | string[]; b?: string | string[]; min?: number; max?: number; desc?: boolean; limit?: number;
+  /** Trae solo esto de cada documento (nombre → camino, como «c.b.fortaleza»): lo que no se va a usar no viaja desde la base. */
+  pick?: Record<string, string>;
+}
 export interface Tx {
   get<T>(k: string, id: string): Promise<Row<T> | null>;
   put<T>(k: string, r: Row<T>): Promise<void>;
@@ -22,6 +26,7 @@ export interface Store {
 }
 
 const copy = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
+const picked = (d: unknown, p: Record<string, string>): unknown => Object.fromEntries(Object.entries(p).map(([k, path]) => [k, path.split(".").reduce<unknown>((x, y) => (x as Record<string, unknown> | null | undefined)?.[y], d)]));
 
 export class MemStore implements Store {
   data = new Map<string, Map<string, Row>>();
@@ -76,7 +81,8 @@ export class MemStore implements Store {
           const [as, bs] = [set(f.a), set(f.b)];
           const out = [...all.values()].filter((r) => (f.w === undefined || r.w === f.w) && (!as || as.has(r.a)) && (!bs || bs.has(r.b)) && (f.min === undefined || r.n >= f.min) && (f.max === undefined || r.n <= f.max));
           out.sort((x, y) => (f.desc ? y.n - x.n : x.n - y.n) || (x.id < y.id ? -1 : 1));
-          return copy(out.slice(0, f.limit ?? 500)) as Row<U>[];
+          const l = out.slice(0, f.limit ?? 500);
+          return copy(f.pick ? l.map((r) => ({ ...r, d: picked(r.d, f.pick!) })) : l) as Row<U>[];
         },
         purge: async (k, f) => {
           for (const r of await t.find(k, { ...f, limit: Infinity })) w.set(`${k}\n${r.id}`, null);

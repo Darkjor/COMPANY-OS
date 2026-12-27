@@ -78,7 +78,8 @@ export interface City {
   hide: boolean;
   /** Tropas fuera de casa; cuentan para el aforo. */
   away: number;
-  boss: { n: number; used: number; dmg: number; next: number; paid: number };
+  /** Nácar: en qué vuelta le pegó por última vez, cuánto daño le lleva hecho en ella (cero si ya se le pagó) y los intentos de hoy. */
+  boss: { n: number; dmg: number; used: number; next: number };
 }
 
 export type CityCmd =

@@ -402,7 +402,7 @@ export function Nacar() {
   return (
     <Sheet
       title="Nácar, la Dragona Ahogada"
-      foot={<button type="button" class="btn rojo ancho" disabled={!b.awake || left < 1} onClick={() => nav.open({ k: "marcha", q: 0, r: 0 }, true)}>{!b.awake ? `Despierta en ${dur(b.t1 - now)}` : left < 1 ? (b.again > now ? `Puedes volver en ${dur(b.again - now)}` : "Ya la enfrentaste tres veces hoy") : `Ir por ella · te ${left === 1 ? "queda un intento" : `quedan ${left} intentos`}`}</button>}
+      foot={<button type="button" class="btn rojo ancho" disabled={!b.awake || left < 1} onClick={() => nav.open({ k: "marcha", q: 0, r: 0 }, true)}>{!b.awake ? `Despierta en ${dur(b.t0 - now)}` : left < 1 ? (b.again > now ? `Puedes volver en ${dur(b.again - now)}` : "Ya la enfrentaste tres veces hoy") : `Ir por ella · te ${left === 1 ? "queda un intento" : `quedan ${left} intentos`}`}</button>}
     >
       <div class="dragona-foto alta" style={tall("nacar5")}><div class="pieza"><div class="crece"><h3>Nácar</h3><span>La primera dragona</span></div></div></div>
       <div class="bloque pila">

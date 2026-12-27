@@ -106,11 +106,28 @@ test("la guía lleva del huevo al primer campamento sin que nadie explique nada"
   const t0 = Date.now();
   let quieto = 0;
   const fotos = new Set<string>();
+  let recargo = false;
   for (let i = 0; i < 900 && M.app.city().quest < 11; i++) {
     const S = M.nav.fight?.scene;
     if (S && !S.b.over && !S.ready && S.b.k > 90 && !fotos.has(M.nav.fight!.title)) {
       fotos.add(M.nav.fight!.title);
       await foto("batalla-puerta");
+    }
+    if (S && !recargo && !S.b.over && !S.ready && !S.aim && S.b.k > 60 && S.b.orders.length) {
+      // como quien recarga la página a media pelea: sigue donde iba, no desde el principio
+      recargo = true;
+      const [k, ordenes] = [S.b.k, JSON.stringify(S.b.orders)];
+      M.nav.leaveFight();
+      await pasa(300);
+      expect(texto(document.querySelector(".espera")!)).toContain("la dejaste a medias");
+      await toca("Seguir");
+      const R = M.nav.fight!.scene;
+      expect([JSON.stringify(R.b.orders), R.ready]).toEqual([ordenes, true]);
+      expect(k - R.b.k).toBeGreaterThanOrEqual(0);
+      expect(k - R.b.k).toBeLessThan(10);
+      await toca("Seguir");
+      expect(R.ready).toBe(false);
+      continue;
     }
     if (S?.aim) {
       S.down(195, 300);
@@ -140,6 +157,8 @@ test("la guía lleva del huevo al primer campamento sin que nadie explique nada"
   if (process.env.DIARIO || M.app.city().quest < 11) console.log(diario.join("\n"));
   expect(M.app.city().quest).toBeGreaterThanOrEqual(11);
   expect(M.app.city().c.camp).toBeGreaterThanOrEqual(1);
+  expect(recargo).toBe(true);
+  expect(localStorage.getItem("fogaril.pelea")).toBeNull();
   expect(errores).toEqual([]);
 }, 240_000);
 

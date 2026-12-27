@@ -7,7 +7,7 @@ import { QUESTS, questDone, type Quest } from "../../core/quests.ts";
 import type { Report, Ticket } from "../../core/net.ts";
 import { TROOPS } from "../../core/data.ts";
 import type { BuildingId, City, Cost, KnowId, TroopId, UnitId } from "../../core/types.ts";
-import { app } from "../app.ts";
+import { app, saved } from "../app.ts";
 import { snd } from "../audio/sound.ts";
 import { BattleScene, type Place } from "../render/battle.ts";
 import { CityScene } from "../render/city.ts";
@@ -30,9 +30,27 @@ export interface Fight {
   /** Vacío en una repetición. */
   ticket: Ticket | null;
   from: "city" | "map";
+  /** Seña de esta pantalla: si se pierde la respuesta y se vuelve a pedir la salida, el servidor sabe que es la misma. */
+  key: string;
+  /** Esperando a que el servidor dé la salida. */
+  wait: boolean;
+  /** Se quedó a medias y sigue donde iba. */
+  back: boolean;
   /** null: aún peleando · "envio": esperando al servidor. */
   end: null | "envio" | "error" | { win: boolean; report: Report };
 }
+
+/** Lo que llevaba la batalla que se estaba dirigiendo, por si se cierra o se recarga la página. */
+interface Kept { id: string; k: number; o: Order[] }
+export function kept(id: string): Kept | null {
+  try {
+    const x = JSON.parse(saved.get("pelea") || "null") as Kept | null;
+    return x && x.id === id && Number.isInteger(x.k) && Array.isArray(x.o) ? x : null;
+  } catch {
+    return null;
+  }
+}
+const keep = (f: Fight): void => saved.set("pelea", JSON.stringify({ id: f.ticket!.id, k: f.scene.b.k, o: f.scene.b.orders } satisfies Kept));
 
 export const city = new CityScene();
 export const map = new MapScene();
@@ -142,11 +160,13 @@ class Nav {
     scene.onSound = (s, v) => snd.battle(s, v);
     this.shut();
     this.talk = false;
-    this.fight = { scene, title, ticket, from, end: null };
+    const f: Fight = { scene, title, ticket, from, key: Math.random().toString(36).slice(2), wait: false, back: false, end: null };
+    this.fight = f;
     this.scene = "battle";
     stage.set(scene);
     snd.music("batalla");
     scene.onAim = () => this.poke();
+    if (ticket) scene.onStep = () => keep(f);
     scene.onEnd = () => {
       snd.music(null);
       setTimeout(() => void this.settle(), ticket ? 1500 : 900);
@@ -155,7 +175,39 @@ class Nav {
     this.poke();
   }
   start(t: Ticket): void {
+    const had = t.begun === undefined ? null : kept(t.id);
+    if (t.begun !== undefined && !had) return app.toast("Esa batalla ya se está peleando en otra pantalla. Síguela ahí o deja que peleen solos.", "bad");
     this.stageFight(t.cfg, t.title, placeOf(t), t, null);
+    if (!had) return;
+    const f = this.fight!;
+    f.back = true;
+    f.scene.resume(had.k, had.o);
+    // ya había terminado y solo faltaba avisar
+    if (f.scene.b.over) f.scene.ready = false;
+  }
+  /** «Comenzar»: la salida la da el servidor, y desde ahí la batalla ya no regresa al principio. */
+  async begin(): Promise<void> {
+    const f = this.fight;
+    if (!f?.ticket || f.wait) return;
+    if (!f.back) {
+      const id = f.ticket.id;
+      // se guarda antes de pedirla: si la respuesta se pierde y se recarga la página, todavía se puede dirigir
+      const first = !kept(id);
+      if (first) keep(f);
+      f.wait = true;
+      this.poke();
+      const r = await app.op("go", { id, i: f.key });
+      f.wait = false;
+      if (this.fight !== f) return;
+      if (r.err) {
+        if (app.down) return this.poke();
+        if (first) saved.set("pelea", "");
+        return this.leaveFight();
+      }
+    }
+    f.scene.ready = false;
+    f.scene.b.auto = false;
+    this.poke();
   }
   watch(cfg: BattleCfg, orders: Order[], title: string, place: Place): void {
     this.stageFight(cfg, title, place, null, orders);
@@ -169,6 +221,7 @@ class Nav {
     const r = await app.op("fight", { id: f.ticket.id, orders: f.scene.b.orders }, true);
     if (this.fight !== f) return;
     if (r.report) {
+      saved.set("pelea", "");
       f.end = { win: !!r.win, report: r.report };
       snd.play(r.win ? "victoria" : "derrota");
     } else {

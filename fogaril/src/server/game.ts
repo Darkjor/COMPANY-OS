@@ -1,7 +1,7 @@
 /** Las reglas del mundo compartido: marchas, guerras, fogariles, Cordadas y Nácar. Todo pasa dentro de una transacción. */
 import { Battle, type BattleCfg, type Order, type Side } from "../core/battle.ts";
-import { advance, capOf, gainXp, know, litFull, newCity, power, restMs, roomMax, saveOf, store, takeLosses, vaultOf, workSecs } from "../core/city.ts";
-import { addArmy, armyCount, armyLoad, armyRoom, BUILDING_IDS, BUILDINGS, canPay, gain, HOUR, isTroop, KNOW, marchMax, MIN, pay, RES, stageOf, STAGES, TROOP_IDS, TROOPS, UNITS } from "../core/data.ts";
+import { advance, capOf, gainXp, know, litFull, newCity, power, restMs, roomMax, saveOf, sound, store, takeLosses, vaultOf, workSecs } from "../core/city.ts";
+import { addArmy, armyCount, armyLoad, armyRoom, BUILDING_IDS, BUILDINGS, canPay, gain, HOUR, isTroop, KNOW, marchMax, MIN, pay, RES, stageOf, STAGES, TROOP_IDS, TROOPS, UNITS, whole } from "../core/data.ts";
 import { dist, key } from "../core/hex.ts";
 import type { Ask, BossView, CityView, CorRow, CorView, Incoming, MapView, March, MarchKind, Member, Msg, Post, RankRow, Report, SiteView, State, Ticket } from "../core/net.ts";
 import { hash } from "../core/rng.ts";
@@ -36,8 +36,10 @@ export interface World {
   /** Siguiente lugar libre para una ciudad. */
   next: number;
   pop: number;
-  boss: { n: number; hp: number; max: number; t0: number; t1: number; dmg: Record<string, number>; /** Nombre y siglas de quien pega, para la tabla. */ who: Record<string, [string, string]> };
-  prev: { n: number; won: boolean; max: number; dmg: Record<string, number> } | null;
+  /** Este documento se lee en cada petición: de Nácar solo guarda la tabla de los diez primeros. Lo que hizo cada quien va en su ciudad. */
+  boss: { n: number; hp: number; max: number; t0: number; t1: number; top: { uid: string; name: string; tag: string; dmg: number }[] };
+  /** Cómo acabaron sus últimas vueltas, de la más nueva a la más vieja. */
+  past: { n: number; won: boolean; max: number }[];
   swept: number;
   /** Lugares que dejó quien se fue, de adentro hacia afuera: ahí llegan los siguientes. */
   free?: number[];
@@ -68,10 +70,12 @@ export interface CityDoc {
   /** Las últimas tandas de órdenes ya atendidas: si la respuesta se perdió y el teléfono insiste, no se repiten. */
   did?: string[];
 }
-export interface MarchDoc extends March { side?: Side; cfg?: BattleCfg; rm: number; stay?: boolean }
+/** Lo que se anota cuando alguien empieza a dirigir su batalla: a qué hora y desde qué pantalla. */
+interface Begun { begun?: number; go?: string }
+export interface MarchDoc extends March, Begun { side?: Side; cfg?: BattleCfg; rm: number; stay?: boolean; /** Lo que duró la ida. */ way?: number; /** En qué vuelta de Nácar llegó. */ turn?: number }
 export interface SiteDoc { q: number; r: number; down: number; busy: number; own: string; ownName: string; ownTag: string; ownCid: string; calm: number }
 export interface PostDoc { uid: string; who: string; at: [number, number]; name: string; army: Army; side: Side; host: string }
-export interface TicketDoc { id: string; uid: string; k: "puerta" | "marea"; cfg: BattleCfg; army: Army; n: number; dragon: boolean; until: number }
+export interface TicketDoc extends Begun { id: string; uid: string; k: "puerta" | "marea"; cfg: BattleCfg; army: Army; n: number; dragon: boolean; until: number }
 export interface Flag { text: string; who: string; uid: string; by: string; byName: string; /** Su Cordada al reportar. */ cid: string; real: boolean; at: number }
 /** Cuántos reportes de gente distinta quitan un mensaje sin esperar a nadie. */
 const FLAGS = 3;
@@ -84,6 +88,20 @@ const SPARE = 20;
 /** Está abierto mientras quepa gente y quede dónde: un lugar sin estrenar o uno que dejó alguien. */
 export const worldRow = (W: World): Row<World> => ({ id: W.id, w: "", a: W.pop < WORLD_POP && (W.next < WORLD_MAX - SPARE || !!W.free?.length) ? "abierto" : "lleno", b: "", n: W.pop, d: W });
 export class FullError extends GameError {}
+/** Falló la base y no el juego: eso se arregla solo al reintentar. */
+export const outage = (e: unknown): boolean => /^(08|25|40|53|55|57|CONNECT|ECONN|EPIPE|ETIMEDOUT)/.test(String((e as { code?: unknown } | null)?.code ?? ""));
+/** Algo que ya venció y no se puede resolver. Se deshace la transacción entera, Game.aside lo aparta y se vuelve a empezar. */
+export class StuckError extends Error {
+  k: "mar" | "fgt" | "cty";
+  id: string;
+  why: unknown;
+  constructor(k: "mar" | "fgt" | "cty", id: string, why: unknown) {
+    super(why instanceof Error ? why.message : String(why));
+    this.k = k;
+    this.id = id;
+    this.why = why;
+  }
+}
 
 const rid = (): string => {
   const a = new Uint8Array(12);
@@ -115,6 +133,10 @@ const share = (a: Army, k: number): Army => {
   }
   return out;
 };
+
+/** Lo que se ve de una ciudad desde fuera. */
+interface Seen { name: string; tag: string; cid: string; q: number; r: number; fort: number; shield: number; lvl: number; born?: boolean; line?: LineId | null; bot?: number }
+const SEE: Record<keyof Seen, string> = { name: "name", tag: "tag", cid: "cid", q: "q", r: "r", fort: "c.b.fortaleza", shield: "c.shield", lvl: "c.dragon.lvl", born: "c.dragon.born", line: "c.dragon.line", bot: "bot" };
 
 export class Game {
   t: Tx;
@@ -149,7 +171,7 @@ export class Game {
     const d = g.keep(C.d);
     g.due = [mar.map((x) => x.d), fgt.map((x) => x.d)];
     const B = W.d.boss;
-    const late = mar.length > 0 || fgt.length > 0 || (B.hp > 0 && now >= B.t1) || now - W.d.swept > HOUR || now - d.seen > SEEN || now - T.n > 6 * HOUR || (!!W.d.prev && d.c.boss.paid < W.d.prev.n);
+    const late = mar.length > 0 || fgt.length > 0 || (B.hp > 0 && now >= B.t1) || now - W.d.swept > HOUR || now - d.seen > SEEN || now - T.n > 6 * HOUR || (d.c.boss.dmg > 0 && d.c.boss.n <= (W.d.past[0]?.n ?? 0));
     return { g, d, tok: T, late };
   }
   /** Quien está pidiendo algo ahora mismo. */
@@ -173,7 +195,7 @@ export class Game {
   }
   private keep(d: CityDoc): CityDoc {
     this.cities.set(d.uid, d);
-    if (d.bot !== undefined) this.grow(d);
+    if (d.bot !== undefined && this.grow(d)) this.dirty.add(d.uid);
     return d;
   }
   mark(d: CityDoc): void {
@@ -183,6 +205,8 @@ export class Game {
   async flush(): Promise<void> {
     const l = [...this.dirty].map((uid) => {
       const d = this.cities.get(uid)!;
+      // pase lo que pase, una ciudad con cuentas imposibles no se guarda
+      sound(d.c);
       // dormida va hasta el fondo de la tabla; sin contraseña, además, por fecha, para encontrar las que nadie volvió a abrir
       return this.t.put<CityDoc>("cty", { id: uid, w: this.W.id, a: key(d.q, d.r), b: d.cid, n: d.off === undefined ? power(d.c) : d.safe ? -9e15 : -d.seen, d });
     });
@@ -290,9 +314,11 @@ export class Game {
     for (const x of l.length ? await this.t.find<CityDoc>("cty", { w: W.id, a: l, limit: 100 }) : []) {
       if (x.d.bot !== undefined || x.id === this.me || this.now - x.d.seen < idle(x.d)) continue;
       const out = await Promise.all(["mar", "fgt"].map((k) => this.t.find(k, { w: W.id, a: x.id, limit: 1 })));
-      if (!out.some((y) => y.length)) await this.sleep(this.cities.get(x.id) ?? this.keep(x.d));
+      const d = this.cities.get(x.id) ?? this.keep(x.d);
+      // quien abrió el juego un minuto y no volvió no deja nada que guardar
+      if (!out.some((y) => y.length)) await this.one("cty", x.id, () => (!d.safe && d.c.quest < 3 ? this.erase(d) : this.sleep(d)));
     }
-    for (const x of await this.t.find<CityDoc>("cty", { w: W.id, a: key(NOWHERE, NOWHERE), min: GONE - this.now, limit: 10 })) if (x.id !== this.me) await this.erase(this.cities.get(x.id) ?? this.keep(x.d));
+    for (const x of await this.t.find<CityDoc>("cty", { w: W.id, a: key(NOWHERE, NOWHERE), min: GONE - this.now, limit: 10 })) if (x.id !== this.me) await this.one("cty", x.id, () => this.erase(this.cities.get(x.id) ?? this.keep(x.d)));
   }
   async foundBot(): Promise<void> {
     const W = this.W;
@@ -300,16 +326,18 @@ export class Game {
     if (!s) return;
     const names = ["Torre Cernícalo", "Casa Brea", "Los Quejigos", "Villa Salmuera", "El Portazgo", "Peñas Rubias", "La Atalayuela", "Hoz Vieja", "Casa Ventisca", "El Tejo", "Rocaverde", "Los Menhires"];
     const h = hash(W.seed, s.q, s.r, 501);
-    const d: CityDoc = { uid: `bot-${W.id}-${W.next}`, name: names[h % names.length]!, q: s.q, r: s.r, c: newCity(this.now), cid: "", tag: "", bot: -1, busy: 0, hits: {}, seen: this.now, mute: [], safe: false };
+    const d = this.blank(`bot-${W.id}-${W.next}`, names[h % names.length]!, s.q, s.r);
     W.next++;
-    d.c.shield = 0;
     this.grow(d);
     this.mark(d);
   }
-  /** Las ciudades automáticas crecen con los días del mundo. */
-  private grow(d: CityDoc): void {
+  private blank(uid: string, name: string, q: number, r: number): CityDoc {
+    return { uid, name, q, r, c: { ...newCity(this.now), shield: 0 }, cid: "", tag: "", bot: -1, busy: 0, hits: {}, seen: this.now, mute: [], safe: false };
+  }
+  /** Las ciudades automáticas crecen con los días del mundo. Falso si ya estaba al día. */
+  private grow(d: CityDoc): boolean {
     const day = Math.floor((this.now - this.W.born) / DAY);
-    if (d.bot === day) return;
+    if (d.bot === day) return false;
     const h = hash(this.W.seed, d.q, d.r, 77);
     const f = Math.min(13, Math.max(2, Math.round(3 + (h % 3) + day * 0.85)));
     d.bot = day;
@@ -323,7 +351,7 @@ export class Game {
     c.dragon = { ...c.dragon, born: true, lvl: Math.min(18, Math.max(1, Math.round(f * 1.1))), line: f >= 5 ? (["brasa", "basalto", "tormenta"] as LineId[])[h % 3]! : null, hp: 1, name: "Vesta" };
     for (const r of RES) c.bag[r] = Math.max(c.bag[r], Math.round(vaultOf(c) * 1.4));
     c.t = this.now;
-    this.dirty.add(d.uid);
+    return true;
   }
 
   /* --------------------------------------------------------------------- sitios */
@@ -350,9 +378,16 @@ export class Game {
         spots.push(key(i * GAP, j * GAP));
       }
     }
-    const cities = (await this.t.find<CityDoc>("cty", { w: this.W.id, a: spots, limit: 400 })).map((x) => this.view(this.cities.get(x.id) ?? this.keep(x.d)));
+    const [lc, ls] = await Promise.all([
+      this.t.find<Seen>("cty", { w: this.W.id, a: spots, limit: 400, pick: SEE }),
+      this.t.find<SiteDoc>("sit", { w: this.W.id, a: regs, min: this.now, limit: 900 }),
+    ]);
+    const cities = lc.map((x) => {
+      const had = this.cities.get(x.id);
+      return had ? this.view(had) : this.far(x);
+    });
     const sites: SiteView[] = [];
-    for (const x of await this.t.find<SiteDoc>("sit", { w: this.W.id, a: regs, min: this.now, limit: 900 })) {
+    for (const x of ls) {
       const s = x.d;
       const v: SiteView = { q: s.q, r: s.r };
       if (s.down > this.now) v.down = s.down;
@@ -365,6 +400,17 @@ export class Game {
   }
   view(d: CityDoc): CityView {
     return { uid: d.uid, name: d.name, tag: d.tag, cid: d.cid, q: d.q, r: d.r, fort: d.c.b.fortaleza, pow: power(d.c), shield: d.c.shield > this.now ? d.c.shield : 0, stage: stageOf(d.c.dragon.lvl, d.c.dragon.born), line: d.c.dragon.line, bot: d.bot !== undefined };
+  }
+
+  /** Lo mismo que view, con lo poco que se pidió de una ciudad que solo se va a mirar. */
+  private far({ id, n, d }: Row<Seen>): CityView {
+    if (d.bot != null && d.bot !== Math.floor((this.now - this.W.born) / DAY)) {
+      // hoy nadie la ha tocado todavía: se dibuja como va a amanecer
+      const B = this.blank(id, d.name, d.q, d.r);
+      this.grow(B);
+      return this.view(B);
+    }
+    return { uid: id, name: d.name, tag: d.tag, cid: d.cid, q: d.q, r: d.r, fort: d.fort, pow: n, shield: d.shield > this.now ? d.shield : 0, stage: stageOf(d.lvl, !!d.born), line: d.line ?? null, bot: d.bot != null };
   }
 
   /* -------------------------------------------------------------------- informes */
@@ -418,7 +464,7 @@ export class Game {
 
     const army: Army = {};
     for (const u of TROOP_IDS) {
-      const n = Math.floor(Number(o.army?.[u] ?? 0));
+      const n = whole(o.army?.[u]);
       if (!(n > 0)) continue;
       if (n > (c.troops[u] ?? 0)) fail(`No tienes tantos ${TROOPS[u].name.toLowerCase()} en casa.`);
       army[u] = n;
@@ -542,8 +588,8 @@ export class Game {
     for (let g = 0; g < 60; g++) {
       const [due, fights] = await this.overdue();
       if (!due.length && !fights.length) break;
-      for (const f of fights) await this.closeTicket(f, null);
-      for (const x of due) await this.tick(x);
+      for (const f of fights) await this.one("fgt", f.id, () => this.closeTicket(f, null));
+      for (const x of due) await this.one("mar", x.id, () => this.tick(x));
     }
     this.wakeBoss();
     if (this.now - this.W.swept > HOUR) {
@@ -552,6 +598,50 @@ export class Game {
       await Promise.all(([["rep", 14 * DAY], ["rpl", 3 * DAY], ["cha", 5 * DAY], ["mod", 30 * DAY], ["sit", HOUR]] as [string, number][]).map(([k, age]) => this.t.purge(k, { w: this.W.id, max: this.now - age })));
       await this.tuck();
     }
+  }
+  /** Resuelve algo que venció. Si truena, o si deja una ciudad con cuentas imposibles, se sabe qué fue: una sola marcha rota no puede parar a todo un mundo. */
+  private async one(k: StuckError["k"], id: string, fn: () => Promise<unknown>): Promise<void> {
+    try {
+      await fn();
+      for (const uid of this.dirty) sound(this.cities.get(uid)!.c);
+    } catch (e) {
+      throw outage(e) ? e : new StuckError(k, id, e);
+    }
+  }
+  /** Quita del camino lo que no se pudo resolver. La tropa vuelve a casa completa y el caso queda guardado un mes para revisarlo. */
+  static async aside(t: Tx, w: string, s: StuckError, now: number): Promise<void> {
+    if (s.k === "cty") {
+      // no se pudo dormir ni borrar: se intenta otra vez dentro de unos días
+      const C = await t.get<CityDoc>("cty", s.id);
+      if (C) await t.put("cty", { ...C, n: C.d.off !== undefined && !C.d.safe ? -now : C.n, d: { ...C.d, seen: now } });
+      return;
+    }
+    const r = await t.get<MarchDoc | TicketDoc>(s.k, s.id);
+    if (!r || r.w !== w) return;
+    await t.del(s.k, s.id);
+    await t.purge("bad", { w: "", max: now - 30 * DAY });
+    await t.put("bad", { id: s.id, w: "", a: r.a, b: s.k, n: now, d: { why: s.message, w, doc: r.d } });
+    const C = await t.get<CityDoc>("cty", r.a);
+    if (!C) return;
+    const c = C.d.c;
+    const m = r.d as MarchDoc;
+    try {
+      if (s.k === "fgt") {
+        C.d.busy = 0;
+        c.tide.next = Math.min(c.tide.next, now);
+      } else {
+        for (const u of TROOP_IDS) if (whole(m.army?.[u]) > 0) c.troops[u] = (c.troops[u] ?? 0) + whole(m.army[u]);
+        c.away = Math.max(0, c.away - whole(m.rm));
+        if (m.dragon) c.dragon.out = false;
+        for (const x of RES) c.bag[x] += Math.max(0, whole(m.loot?.[x]));
+      }
+    } catch {
+      // la rota es la ciudad: lo que llevaba queda en el caso guardado
+      return;
+    }
+    await t.put("cty", C);
+    const note: Report = { id: rid(), t: now, k: "nota", title: s.k === "fgt" ? "Una batalla que no fue" : typeof m.name === "string" ? m.name : "Tu ejército", text: s.k === "fgt" ? "Algo falló de nuestro lado y esa batalla no se pudo terminar. No perdiste a nadie." : "Algo falló de nuestro lado y tu ejército dio la vuelta. Volvió completo." };
+    await t.put("rep", { id: note.id, w, a: r.a, b: "n", n: now, d: note });
   }
   private async tick(m: MarchDoc): Promise<void> {
     const real = this.now;
@@ -566,8 +656,8 @@ export class Game {
     }
   }
   private turn(m: MarchDoc): void {
-    const way = m.t1 - m.t0;
-    const go = m.st === "wait" ? Math.min(way, 90_000) : way;
+    // quien la dirigió no espera más de minuto y medio de vuelta, venga de donde venga
+    const go = m.st === "wait" ? Math.min(m.way ?? 90_000, 90_000) : m.t1 - m.t0;
     m.st = "back";
     m.t0 = this.now;
     m.t1 = this.now + Math.max(3000, go);
@@ -603,7 +693,8 @@ export class Game {
     if (m.kind === "nacar") {
       this.wakeBoss();
       if (!this.bossUp()) return back("Cuando llegaron, el agua ya estaba quieta. Nácar se había hundido.");
-      m.cfg = bossCfg(hash(this.W.seed, m.t1 & 0xffff), m.side!, this.W.boss.dmg[m.uid] ? this.W.boss.hp : 1e9, this.W.boss.n);
+      m.turn = this.lap;
+      m.cfg = bossCfg(hash(this.W.seed, m.t1 & 0xffff), m.side!, this.hurtBoss(d.c) ? this.W.boss.hp : 1e9, this.W.boss.n);
     } else {
       const s = siteAt(this.W.seed, q, r);
       if (!s) return back("No había nada.");
@@ -629,6 +720,7 @@ export class Game {
     }
     if (m.direct) {
       m.st = "wait";
+      m.way = m.t1 - m.t0;
       m.t1 = this.now + DIRECT_WAIT;
       return this.saveMarch(m);
     }
@@ -651,10 +743,20 @@ export class Game {
     const c = d.c;
     advance(c, this.now);
     const cfg = m.cfg!;
+    const boss = m.kind === "nacar";
+    if (boss && (m.turn !== this.lap || !this.bossUp())) {
+      // otros la hundieron mientras esta gente esperaba órdenes: ese daño no puede caerle a la que apenas duerme
+      c.boss.used = Math.max(0, c.boss.used - 1);
+      const R = await this.report(m.uid, { k: "nota", title: m.name, text: "Cuando les tocaba pelear, el agua ya estaba quieta. Nácar se había hundido y todos vuelven enteros. Ese intento no cuenta.", at: m.to, of: { id: m.id, win: true } });
+      this.mark(d);
+      this.turn(m);
+      await this.saveMarch(m);
+      return { win: true, report: R };
+    }
     const b = new Battle(cfg, orders === null).run(orders ?? []);
+    this.clock(m, b, orders);
     const win = b.win === 0;
     const left = b.survivors(0);
-    const boss = m.kind === "nacar";
     if (!win && !boss) {
       if (b.fled) for (const u in left) left[u as UnitId] = Math.floor((left[u as UnitId] ?? 0) * 0.6);
       else for (const u in left) delete left[u as UnitId];
@@ -680,7 +782,10 @@ export class Game {
     if (boss) {
       const B = this.W.boss;
       let dmg = Math.round(b.bossDmg);
-      if (!B.dmg[d.uid]) {
+      const had = this.hurtBoss(c);
+      if (!had) {
+        // si le quedaba un premio de otra vuelta, se le paga antes de anotar esta
+        await this.payBoss(d);
         // Nácar se crece con cada ciudad que la reta: hacen falta unas cinco peleas por cabeza para hundirla
         const more = Math.round(dmg * 4.2 * Math.max(0, (B.t1 - this.now) / (B.t1 - B.t0)));
         B.hp += more;
@@ -688,8 +793,8 @@ export class Game {
       }
       dmg = Math.min(B.hp, dmg);
       B.hp -= dmg;
-      B.dmg[d.uid] = (B.dmg[d.uid] ?? 0) + dmg;
-      (B.who ??= {})[d.uid] = [d.name, d.tag];
+      Object.assign(c.boss, { n: this.lap, dmg: had + dmg });
+      B.top = [...B.top.filter((x) => x.uid !== d.uid), { uid: d.uid, name: d.name, tag: d.tag, dmg: had + dmg }].sort((x, y) => y.dmg - x.dmg).slice(0, 10);
       this.worldDirty = true;
       c.c.boss++;
       Object.assign(rep, { k: "nacar", dmg, foe: undefined, foeDead: undefined });
@@ -913,7 +1018,40 @@ export class Game {
     return this.showTicket(T);
   }
   private showTicket(T: TicketDoc): Ticket {
-    return { id: T.id, k: T.k, cfg: T.cfg, until: T.until, title: T.k === "puerta" ? "La puerta" : `Marea ${T.n}` };
+    return { id: T.id, k: T.k, cfg: T.cfg, until: T.until, title: T.k === "puerta" ? "La puerta" : `Marea ${T.n}`, ...(T.begun === undefined ? {} : { begun: T.begun }) };
+  }
+  /**
+   * «Comenzar». Desde aquí corre el reloj y la batalla ya no se puede empezar de nuevo: quien recarga la página sigue donde iba.
+   * `by` es de la pantalla que la empezó: así se puede repetir el aviso si se perdió la respuesta.
+   */
+  async begin(d: CityDoc, id: string, by: string): Promise<void> {
+    const until = this.now + DIRECT_WAIT;
+    /** Falso si ya se había avisado. */
+    const first = (x: Begun): boolean => {
+      if (x.begun !== undefined) return x.go === by ? false : fail("Esa batalla ya empezó en otra pantalla.");
+      Object.assign(x, { begun: this.now, go: by });
+      return true;
+    };
+    const f = await this.t.get<TicketDoc>("fgt", id);
+    if (f && f.d.uid === d.uid) {
+      if (!first(f.d)) return;
+      d.busy = f.n = f.d.until = until;
+      this.mark(d);
+      return this.t.put("fgt", f);
+    }
+    const m = (await this.t.get<MarchDoc>("mar", id))?.d;
+    if (!m || m.uid !== d.uid || m.st !== "wait" || !m.cfg) return fail("Esa batalla ya terminó.");
+    if (!first(m)) return;
+    m.t1 = until;
+    await this.saveMarch(m);
+    if (m.kind === "nacar") return;
+    const S = await this.site(m.to[0], m.to[1]);
+    S.busy = until;
+    await this.saveSite(S);
+  }
+  /** Nadie dirige más rápido que al doble: unas órdenes que llegan antes de tiempo no se dieron mirando la batalla. */
+  private clock(x: Begun, b: Battle, orders: Order[] | null): void {
+    if (orders && (x.begun === undefined || b.k * 50 > this.now - x.begun + 3000)) fail("Esas órdenes llegaron antes de tiempo. La batalla sigue esperándote.");
   }
   async closeTicket(T: TicketDoc, orders: Order[] | null): Promise<{ win: boolean; report: Report } | null> {
     await this.t.del("fgt", T.id);
@@ -923,6 +1061,7 @@ export class Game {
     advance(c, this.now);
     d.busy = 0;
     const b = new Battle(T.cfg, orders === null).run(orders ?? []);
+    this.clock(T, b, orders);
     const win = b.win === 0;
     const foe = T.cfg.waves.reduce((a, w) => plus(a, w.army), { ...T.cfg.sides[1].army });
     const foeDead = plus(foe, b.survivors(1), -1);
@@ -984,18 +1123,26 @@ export class Game {
   private sinkBoss(won: boolean): void {
     const W = this.W;
     const B = W.boss;
-    W.prev = { n: (W.prev?.n ?? 0) + 1, won, max: B.max, dmg: B.dmg };
-    W.boss = { n: B.n + (won ? 1 : 0), hp: BOSS_HP, max: BOSS_HP, t0: this.now + BOSS_SLEEP, t1: this.now + BOSS_SLEEP + BOSS_LONG, dmg: {}, who: {} };
+    W.past = [{ n: this.lap, won, max: B.max }, ...W.past].slice(0, 12);
+    W.boss = { n: B.n + (won ? 1 : 0), hp: BOSS_HP, max: BOSS_HP, t0: this.now + BOSS_SLEEP, t1: this.now + BOSS_SLEEP + BOSS_LONG, top: [] };
     this.worldDirty = true;
   }
-  /** Paga lo ganado contra la Nácar anterior. */
+  /** En qué vuelta de Nácar vamos. */
+  private get lap(): number {
+    return (this.W.past[0]?.n ?? 0) + 1;
+  }
+  /** Lo que alguien le lleva hecho en esta vuelta. */
+  private hurtBoss(c: City): number {
+    return c.boss.n === this.lap ? c.boss.dmg : 0;
+  }
+  /** Paga lo ganado en una vuelta que ya terminó, aunque haya tardado semanas en volver por ello. */
   async payBoss(d: CityDoc): Promise<void> {
-    const P = this.W.prev;
-    if (!P || d.c.boss.paid >= P.n) return;
-    d.c.boss.paid = P.n;
+    const { n, dmg } = d.c.boss;
+    if (!dmg || n >= this.lap) return;
+    d.c.boss.dmg = 0;
     this.mark(d);
-    const dmg = P.dmg[d.uid] ?? 0;
-    if (!dmg) return;
+    const P = this.W.past.find((x) => x.n === n);
+    if (!P) return;
     const part = dmg / P.max;
     const g = bossGift(d.c, part, P.won);
     gain(d.c.bag, g.bag);
@@ -1004,9 +1151,8 @@ export class Game {
   }
   bossView(d: CityDoc): BossView {
     const B = this.W.boss;
-    const names: BossView["top"] = Object.entries(B.dmg).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([uid, dmg]) => ({ name: B.who?.[uid]?.[0] ?? "Alguien", tag: B.who?.[uid]?.[1] ?? "", dmg }));
-    const P = this.W.prev;
-    return { n: B.n, hp: B.hp, max: B.max, t0: B.t0, t1: B.t1, awake: this.bossUp(), mine: B.dmg[d.uid] ?? 0, left: d.c.boss.next <= this.now ? BOSS_TRIES : BOSS_TRIES - d.c.boss.used, again: d.c.boss.next, top: names, last: P ? { won: P.won, share: (P.dmg[d.uid] ?? 0) / P.max } : null };
+    const P = this.W.past[0];
+    return { n: B.n, hp: B.hp, max: B.max, t0: B.t0, t1: B.t1, awake: this.bossUp(), mine: this.hurtBoss(d.c), left: d.c.boss.next <= this.now ? BOSS_TRIES : BOSS_TRIES - d.c.boss.used, again: d.c.boss.next, top: B.top.map(({ name, tag, dmg }) => ({ name, tag, dmg })), last: P ? { won: P.won } : null };
   }
 
   /* ------------------------------------------------------------------ Cordadas */
@@ -1173,9 +1319,9 @@ export class Game {
     return [{ ...(i < 0 ? row(x, x.mem.reduce((s, m) => s + m.pow, 0)) : l.splice(i, 1)[0]!), inv: host.name }, ...l];
   }
   async renamed(d: CityDoc): Promise<void> {
-    const who = this.W.boss.who;
-    if (who?.[d.uid]) {
-      who[d.uid] = [d.name, d.tag];
+    const top = this.W.boss.top.find((x) => x.uid === d.uid);
+    if (top) {
+      Object.assign(top, { name: d.name, tag: d.tag });
       this.worldDirty = true;
     }
     await this.retag(d);
@@ -1225,13 +1371,14 @@ export class Game {
     this.mark(A);
   }
   async rank(): Promise<RankRow[]> {
-    return (await this.t.find<CityDoc>("cty", { w: this.W.id, desc: true, limit: 140 })).filter((x) => x.d.bot === undefined && x.d.off === undefined).slice(0, 100).map((x) => ({ uid: x.id, name: x.d.name, tag: x.d.tag, val: x.n, fort: x.d.c.b.fortaleza }));
+    const l = await this.t.find<{ name: string; tag: string; fort: number; bot?: number; off?: number }>("cty", { w: this.W.id, desc: true, limit: 140, pick: { name: "name", tag: "tag", fort: "c.b.fortaleza", bot: "bot", off: "off" } });
+    return l.filter((x) => x.d.bot == null && x.d.off == null).slice(0, 100).map((x) => ({ uid: x.id, name: x.d.name, tag: x.d.tag, val: x.n, fort: x.d.fort }));
   }
 
   /* -------------------------------------------------------------------- estado */
 
   private show(m: MarchDoc): March {
-    const { side: _s, cfg: _c, rm: _r, stay: _y, ...rest } = m;
+    const { side: _s, cfg: _c, rm: _r, stay: _y, way: _w, turn: _t, begun: _b, go: _g, ...rest } = m;
     return rest;
   }
   async state(d: CityDoc): Promise<State> {
@@ -1247,9 +1394,9 @@ export class Game {
       this.t.find<PostDoc>("pst", { w, b: homes(d), limit: 120 }),
       this.ticket(d.uid),
       this.cordada(d.cid),
-      this.t.find<Report>("rep", { w, a: d.uid, b: "n", desc: true, limit: 40 }),
-      this.t.find<Msg>("cha", { w, a: w, desc: true, limit: 1 }),
-      d.cid ? this.t.find<Msg>("cha", { w, a: d.cid, desc: true, limit: 1 }) : [],
+      this.t.find<Pick<Report, "k" | "title" | "text">>("rep", { w, a: d.uid, b: "n", desc: true, limit: 40, pick: { k: "k", title: "title", text: "text" } }),
+      this.t.find("cha", { w, a: w, desc: true, limit: 1, pick: {} }),
+      d.cid ? this.t.find("cha", { w, a: d.cid, desc: true, limit: 1, pick: {} }) : [],
     ]);
     const inc: Incoming[] = [];
     for (const x of near) {
@@ -1279,7 +1426,7 @@ export class Game {
       marches: mine.map((m) => this.show(m)),
       incoming: inc,
       posts,
-      ticket: T ? this.showTicket(T) : wait ? { id: wait.id, k: "marcha", cfg: wait.cfg!, until: wait.t1, title: wait.name } : null,
+      ticket: T ? this.showTicket(T) : wait ? { id: wait.id, k: "marcha", cfg: wait.cfg!, until: wait.t1, title: wait.name, ...(wait.begun === undefined ? {} : { begun: wait.begun }) } : null,
       boss: this.bossView(d),
       cor: x ? { id: x.id, name: x.name, tag: x.tag, role: this.roleIn(x, d.uid), asks: x.asks.filter((a) => a.uid !== d.uid && a.t1 > now && !a.by.includes(d.uid) && a.by.length < 10).length, reqs: this.roleIn(x, d.uid) >= 1 ? x.req.length : 0 } : null,
       unread: news.length,
@@ -1313,8 +1460,7 @@ export class Game {
     await this.t.purge("cha", { w: this.W.id, b: d.uid });
     // lo que reportó y lo que le reportaron también se va
     for (const x of await this.t.find<Flag>("mod", { w: this.W.id, limit: 5000 })) if (x.a === d.uid || x.d.by === d.uid) await this.t.del("mod", x.id);
-    delete this.W.boss.dmg[d.uid];
-    delete this.W.boss.who?.[d.uid];
+    this.W.boss.top = this.W.boss.top.filter((x) => x.uid !== d.uid);
     this.release(d);
     this.worldDirty = true;
     await this.t.del("cty", d.uid);
@@ -1323,7 +1469,7 @@ export class Game {
   }
   /** Borra la cuenta, sus sesiones y su ciudad. */
   async erase(d: CityDoc): Promise<void> {
-    await this.t.purge("tok", { w: "", a: d.uid });
+    for (const k of ["tok", "bad"]) await this.t.purge(k, { w: "", a: d.uid });
     await this.t.del("nam", d.name.toLowerCase());
     await this.t.del("acc", d.uid);
     await this.wipe(d);
@@ -1331,7 +1477,7 @@ export class Game {
 }
 export const newWorld = (id: string, seed: number, now: number): World => ({
   id, name: ["Cumbres de Ceniza", "Los Riscos Altos", "Sierra Tizón", "Mar de Bruma", "Las Hermanas", "Collado Frío"][(Number(id.replace(/\D/g, "")) - 1 || 0) % 6]!, seed, born: now, next: 0, pop: 0,
-  boss: { n: 1, hp: BOSS_HP, max: BOSS_HP, t0: now, t1: now + BOSS_LONG, dmg: {}, who: {} }, prev: null, swept: now,
+  boss: { n: 1, hp: BOSS_HP, max: BOSS_HP, t0: now, t1: now + BOSS_LONG, top: [] }, past: [], swept: now,
 });
 export { capOf, restMs, saveOf, STAGES, dragonSnap, armyLoad, isTroop };
 export type { Row, KnowId, TroopId };

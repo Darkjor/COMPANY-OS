@@ -65,9 +65,9 @@ export function Pelea({ f }: { f: Fight }) {
         <div class="final">
           <h2 class="lema">{f.title}</h2>
           <div class="cuadro"><div class="dentro">
-            <p>{d ? `${name} vuela sobre tu gente. Cuando la barra de fuego se llene, dile dónde soplar.` : "Tu gente sabe lo que hace. Puedes mirar o retirarte a tiempo."}</p>
-            <p class="nota">Si no le dices nada, puedes dejarla pelear sola con el botón Sola.</p>
-            <button type="button" class="btn rojo ancho guia" onClick={() => { S.ready = false; b.auto = false; beat((x) => x + 1); }}>Comenzar</button>
+            <p>{f.back ? "La dejaste a medias. Sigue justo donde iba." : d ? `${name} vuela sobre tu gente. Cuando la barra de fuego se llene, dile dónde soplar.` : "Tu gente sabe lo que hace. Puedes mirar o retirarte a tiempo."}</p>
+            {d ? <p class="nota">Si no le dices nada, puedes dejarla pelear sola con el botón Sola.</p> : null}
+            <button type="button" class="btn rojo ancho guia" disabled={f.wait} onClick={() => void nav.begin()}>{f.wait ? "Un momento…" : f.back ? "Seguir" : "Comenzar"}</button>
           </div></div>
         </div>
       ) : null}

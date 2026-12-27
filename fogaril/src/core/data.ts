@@ -158,7 +158,11 @@ export const FOES: Record<FoeId, UnitDef> = {
 };
 export const FOE_IDS = Object.keys(FOES) as FoeId[];
 export const UNITS: Record<UnitId, UnitDef> = { ...TROOPS, ...FOES };
-export const isTroop = (u: string): u is TroopId => u in TROOPS;
+/** Si `k` es de verdad una clave de la tabla: ni «constructor», ni «__proto__», ni una lista disfrazada de texto. */
+export const own = <K extends string>(t: Partial<Record<K, unknown>>, k: unknown): k is K => typeof k === "string" && Object.prototype.hasOwnProperty.call(t, k);
+/** Un número entero que venga de fuera; cualquier otra cosa es cero. */
+export const whole = (x: unknown): number => (typeof x === "number" && Number.isFinite(x) ? Math.floor(x) : 0);
+export const isTroop = (u: unknown): u is TroopId => own(TROOPS, u);
 
 /** Fuerza de una unidad: sirve para el poder y para medir enemigos. */
 export const threat = (u: UnitId): number => {

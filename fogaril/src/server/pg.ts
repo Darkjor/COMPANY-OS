@@ -29,6 +29,16 @@ function match(k: string, f: Find): { where: string; v: unknown[] } {
   return { where, v };
 }
 
+/** Lo que se trae de cada documento. Los nombres y caminos los pone el código, nunca quien pide; aun así se revisan. */
+function cols(p: Find["pick"]): string {
+  if (!p) return COLS;
+  const l = Object.entries(p).map(([k, path]) => {
+    if (!/^\w+$/.test(k) || !/^[\w.]+$/.test(path)) throw new Error(`Camino mal escrito: ${path}`);
+    return `'${k}', d #> '{${path.replaceAll(".", ",")}}'`;
+  });
+  return `id, w, a, b, n, jsonb_strip_nulls(jsonb_build_object(${l.join(", ")})) as d`;
+}
+
 /** Las consultas que se piden juntas (Promise.all) viajan juntas: con la base lejos, eso es lo que más tiempo ahorra. */
 const over = (q: Sql): Tx => ({
   get: async <U>(k: string, id: string) => {
@@ -41,7 +51,7 @@ const over = (q: Sql): Tx => ({
   find: async <U>(k: string, f: Find) => {
     const { where, v } = match(k, f);
     v.push(f.limit ?? 500);
-    const r = await q.unsafe(`select ${COLS} from fogaril.docs where ${where} order by n ${f.desc ? "desc" : "asc"}, id limit $${v.length}`, v);
+    const r = await q.unsafe(`select ${cols(f.pick)} from fogaril.docs where ${where} order by n ${f.desc ? "desc" : "asc"}, id limit $${v.length}`, v);
     return r.map((x) => row<U>(x));
   },
   purge: async (k, f) => {

@@ -2,7 +2,7 @@
 import {
   addArmy, armyRoom, armyThreat, baseProd, bedsAt, BUILDING_IDS, BUILDINGS, buildCost, buildSecs, canPay, COINS, crewsAt, DRAGON_MAX, dragonAtk,
   dragonCap, dragonHp, dragonNeed, dragonRest, emptyBag, FEED_EVERY, feedFood, feedXp, FORT_NEEDS, fortNeed, fortRoom, HOUR, houseAt, isTroop, KNOW, KNOW_MAX,
-  knowCost, knowNeeds, knowSecs, LINES, litMax, MAX_LEVEL, pay, PRODUCER, prodAt, RES, rushCost, saveAt, stageOf, storeAt, times, TROOPS, vaultAt, gain, MAKER,
+  knowCost, knowNeeds, knowSecs, LINES, litMax, MAX_LEVEL, own, pay, PRODUCER, prodAt, RES, rushCost, saveAt, stageOf, storeAt, times, TROOPS, vaultAt, gain, MAKER, whole,
 } from "./data.ts";
 import type { Mods } from "./battle.ts";
 import { DAILY, dailyDone, dayOf, QUESTS, questDone } from "./quests.ts";
@@ -20,7 +20,7 @@ export function newCity(now: number): City {
     v: CITY_V, t: now, born: now, bag: { ...emptyBag(), com: 3000, mad: 3000, pie: 2000, hie: 1200, asc: 60 }, b, builds: [], troops: {}, hurt: {}, train: [], heal: null, know: {}, study: null,
     dragon: { name: "Ascua", born: false, lvl: 1, xp: 0, line: null, hp: 1, out: false, hungry: 0, pearls: 0 },
     quest: 0, c: zeroCounters(), day: { d: dayOf(now), base: zeroCounters(), ok: [false, false, false] }, tide: { best: 0, next: 0 }, lit: [], ruins: [],
-    shield: now + 48 * HOUR, hide: false, away: 0, boss: { n: 0, used: 0, dmg: 0, next: 0, paid: 0 },
+    shield: now + 48 * HOUR, hide: false, away: 0, boss: { n: 0, dmg: 0, used: 0, next: 0 },
   };
 }
 
@@ -154,7 +154,7 @@ function out(c: City, j: { u: TroopId; got: number }, n: number): void {
 
 /* --------------------------------------------------------------------- órdenes */
 
-const cleanName = (s: unknown, max: number): string => String(s ?? "").normalize("NFC").replace(/[^\p{L}\p{N} '’.-]/gu, "").replace(/\s+/g, " ").trim().slice(0, max);
+const cleanName = (s: unknown, max: number): string => (typeof s === "string" ? s.slice(0, 200) : "").normalize("NFC").replace(/[^\p{L}\p{N} '’.-]/gu, "").replace(/\s+/g, " ").trim().slice(0, max);
 const need = (c: City, cost: Cost): void => {
   if (!canPay(c.bag, cost)) fail("No te alcanzan los recursos.");
   pay(c.bag, cost);
@@ -262,7 +262,7 @@ export function applyCity(c: City, cmd: CityCmd, now: number): CityEvent[] {
       c.dragon.name = cleanName(cmd.name, 16) || c.dragon.name;
       break;
     case "build": {
-      if (!(cmd.b in BUILDINGS)) fail("No existe ese edificio.");
+      if (!own(BUILDINGS, cmd.b)) fail("No existe ese edificio.");
       const why = buildBlock(c, cmd.b);
       if (why) fail(why);
       if (c.builds.length >= crewsAt(c.b.fortaleza)) fail("Todas tus cuadrillas están ocupadas.");
@@ -299,7 +299,7 @@ export function applyCity(c: City, cmd: CityCmd, now: number): CityEvent[] {
         store(c, times(knowCost(j.id, j.l), 0.8));
       } else {
         // puede haber dos tandas iguales: la más cercana al lugar que se tocó, sin pasarse
-        let i = Math.min(Number(cmd.i) || 0, c.train.length - 1);
+        let i = Math.min(whole(cmd.i), c.train.length - 1);
         while (i >= 0 && (c.train[i]!.u !== cmd.u || c.train[i]!.n !== cmd.n)) i--;
         const j = c.train[i] ?? fail("Esa tanda ya terminó.");
         c.train.splice(i, 1);
@@ -310,7 +310,7 @@ export function applyCity(c: City, cmd: CityCmd, now: number): CityEvent[] {
     }
     case "train": {
       if (!isTroop(cmd.u)) fail("No existe esa tropa.");
-      const n = Math.floor(Number(cmd.n));
+      const n = whole(cmd.n);
       if (!(n > 0)) fail("Elige cuántos entrenar.");
       const why = trainBlock(c, cmd.u);
       if (why) fail(why);
@@ -321,7 +321,8 @@ export function applyCity(c: City, cmd: CityCmd, now: number): CityEvent[] {
       break;
     }
     case "dismiss": {
-      const n = Math.floor(Number(cmd.n));
+      if (!isTroop(cmd.u)) fail("No existe esa tropa.");
+      const n = whole(cmd.n);
       const have = c.troops[cmd.u] ?? 0;
       if (!(n > 0) || n > have) fail("No tienes tantos.");
       addArmy(c.troops, { [cmd.u]: -n });
@@ -337,7 +338,7 @@ export function applyCity(c: City, cmd: CityCmd, now: number): CityEvent[] {
       break;
     }
     case "study": {
-      if (!(cmd.id in KNOW)) fail("No existe esa investigación.");
+      if (!own(KNOW, cmd.id)) fail("No existe esa investigación.");
       if (c.study) fail("La Academia ya está investigando.");
       const why = studyBlock(c, cmd.id);
       if (why) fail(why);
@@ -360,7 +361,7 @@ export function applyCity(c: City, cmd: CityCmd, now: number): CityEvent[] {
     }
     case "line": {
       const d = c.dragon;
-      if (!(cmd.id in LINES)) fail("No existe ese linaje.");
+      if (!own(LINES, cmd.id)) fail("No existe ese linaje.");
       if (stageOf(d.lvl, d.born) < 2) fail("El linaje se elige cuando deja de ser cría, en el nivel 5.");
       if (d.line === cmd.id) fail("Ya es de ese linaje.");
       if (d.line) need(c, { asc: 400 });
@@ -378,7 +379,7 @@ export function applyCity(c: City, cmd: CityCmd, now: number): CityEvent[] {
       break;
     }
     case "daily": {
-      const q = DAILY(c)[cmd.i] ?? fail("No existe ese encargo.");
+      const q = (Number.isInteger(cmd.i) ? DAILY(c)[cmd.i] : undefined) ?? fail("No existe ese encargo.");
       if (c.day.ok[cmd.i]) fail("Ya lo cobraste.");
       if (!dailyDone(c, q)) fail("Todavía no está listo.");
       c.day.ok[cmd.i] = true;
@@ -420,6 +421,10 @@ export function takeLosses(c: City, dead: Army, f = 1): Army {
   }
   addArmy(c.hurt, hurt);
   return hurt;
+}
+/** Truena si alguna cuenta de la ciudad dejó de ser un número: así un error se nota donde nace y no se guarda. */
+export function sound(c: City): void {
+  for (const x of [c.t, c.shield, c.away, c.quest, c.dragon.lvl, c.dragon.xp, c.dragon.hp, power(c), ...Object.values(c.bag), ...Object.values(c.troops), ...Object.values(c.hurt)]) if (!(x >= 0) || x === Infinity) throw new Error("La ciudad quedó con cuentas imposibles");
 }
 export const litFull = (c: City): boolean => c.lit.length >= litMax(c.b.fortaleza);
 export const coinsOf = (b: Cost): [Coin, number][] => COINS.filter((k) => (b[k] ?? 0) > 0).map((k) => [k, b[k]!]);

@@ -9,7 +9,7 @@
  *
  * Campo: x lateral de -18 a 18, y de avance de -36 a 36. El lado 0 sale de abajo hacia +y; el 1, al revés.
  */
-import { FORMS, SKILLS, UNITS, type Role, type SkillId, type UnitDef } from "./data.ts";
+import { FORMS, own, SKILLS, UNITS, type Role, type SkillId, type UnitDef } from "./data.ts";
 import type { Army, FormId, LineId, UnitId } from "./types.ts";
 
 export const TICK = 0.1;
@@ -892,7 +892,7 @@ export function cleanOrders(raw: unknown): Order[] {
   for (const o of raw.slice(0, 200)) {
     if (!o || typeof o !== "object") continue;
     const { k, s, x, y, dx, dy } = o as Order;
-    if (!Number.isInteger(k) || k <= last || k > 6000 || !(s in SKILLS || s === "retira")) continue;
+    if (!Number.isInteger(k) || k <= last || k > 6000 || !(own(SKILLS, s) || s === "retira")) continue;
     if (![x, y, dx, dy].every((v) => typeof v === "number" && Number.isFinite(v))) continue;
     if (Math.abs(x) > FIELD_X || Math.abs(y) > FIELD_Y || dx * dx + dy * dy > 1.02) continue;
     out.push({ k, s, x, y, dx, dy });

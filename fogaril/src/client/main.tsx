@@ -12,7 +12,7 @@ import { Bottom, MapSide, Signs, Talk, Top } from "./ui/hud.tsx";
 import { Costs, dur, full } from "./ui/kit.tsx";
 import { Libro } from "./ui/libro.tsx";
 import { Buscar, Ejercito, Marcha, Nacar, Sitio } from "./ui/mapa.tsx";
-import { city, hint, leads, map, nav, type Hint } from "./ui/nav.ts";
+import { city, hint, kept, leads, map, nav, type Hint } from "./ui/nav.ts";
 import "./ui/pantallas.css";
 import { Pelea } from "./ui/pelea.tsx";
 import { Fiesta, Logo, Portada } from "./ui/portada.tsx";
@@ -119,6 +119,8 @@ function Game() {
   }, [s.incoming.length]);
   if (nav.fight) return <Pelea f={nav.fight} />;
   const T = s.ticket;
+  const half = T?.begun !== undefined;
+  const mine = half && !!kept(T!.id);
   return (
     <div class={open ? "con-hoja" : ""}>
       {nav.scene === "city" ? <Signs h={h} /> : <MapSide />}
@@ -126,10 +128,10 @@ function Game() {
       <Bottom h={h} />
       {T && !open ? (
         <div class="espera">
-          <b>{T.title}: te esperan para pelear ({dur(T.until - app.now())})</b>
+          <b>{T.title}: {mine ? "la dejaste a medias" : half ? "la empezaste en otra pantalla" : "te esperan para pelear"} ({dur(T.until - app.now())})</b>
           <div class="botones">
             <button type="button" class="btn claro chico" onClick={() => void solo(T.id)}>Que peleen solos</button>
-            <button type="button" class="btn rojo chico guia" onClick={() => nav.start(T)}>Dirigir</button>
+            {!half || mine ? <button type="button" class="btn rojo chico guia" onClick={() => nav.start(T)}>{mine ? "Seguir" : "Dirigir"}</button> : null}
           </div>
         </div>
       ) : nav.talk && h && !h.done && !open && nav.party === null ? <Talk h={h} /> : null}

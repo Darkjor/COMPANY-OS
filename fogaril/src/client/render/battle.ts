@@ -83,6 +83,8 @@ export class BattleScene implements Scene {
   onAim: ((s: SkillId | null) => void) | null = null;
   onEnd: ((win: 0 | 1) => void) | null = null;
   onSound: ((s: Sfx, v: number) => void) | null = null;
+  /** Una vez por segundo de pelea y con cada orden: hay algo nuevo que guardar. */
+  onStep: (() => void) | null = null;
   private units = new Map<number, Unit>();
   private corpses: Corpse[] = [];
   private arrows: Arrow[] = [];
@@ -115,6 +117,20 @@ export class BattleScene implements Scene {
     for (const i of [0, 1] as const) {
       const d = this.b.drakes[i];
       if (d) this.wings[i] = { x: 0, y: i ? 46 : -46, z: 8, ang: 0, sc: 1, a0: -1, kind: null, hx: 0, hy: 0, dx: 0, dy: 0, cx: 0, cy: 0, ph: 0, gone: 0 };
+    }
+  }
+  /** Vuelve a donde iba una batalla que se quedó a medias: la repite de golpe, sin dibujarla. */
+  resume(k: number, orders: Order[]): void {
+    const b = this.b;
+    b.script = [...orders];
+    while (b.k < k && !b.over) b.step();
+    b.script = [];
+    b.ev = [];
+    this.units.clear();
+    this.sync(true);
+    for (const u of this.units.values()) {
+      u.last = b.alive(u.s);
+      u.f.length = Math.min(u.f.length, this.wanted(u, u.last));
     }
   }
   size(w: number, h: number): void {
@@ -164,12 +180,16 @@ export class BattleScene implements Scene {
   private fig(s: Squad, x: number, y: number, ox: number, oy: number): Fig {
     return { x, y, ox, oy, sp: 0, ph: this.rg.next() * 4, atk: -9, per: 0.85 + this.rg.next() * 0.6, row: this.wide ? 1 : s.side ? 2 : 0, flip: s.side === 0, turn: 0, dead: false, jx: (this.rg.next() - 0.5) * 1.5, jy: (this.rg.next() - 0.5) * 1.5, late: this.rg.next() };
   }
+  /** Con cuántas figuras se dibuja una escuadra a la que le quedan n. */
+  private wanted(u: Unit, n: number): number {
+    return n <= 0 ? 0 : Math.max(1, Math.min(Math.round(u.max * 1.4), Math.ceil((u.max * n) / u.s.n0)));
+  }
   private casualties(): void {
     for (const u of this.units.values()) {
       const n = this.b.alive(u.s);
       if (n === u.last) continue;
       const live = u.f.filter((f) => !f.dead);
-      const want = n <= 0 ? 0 : Math.max(1, Math.min(Math.round(u.max * 1.4), Math.ceil((u.max * n) / u.s.n0)));
+      const want = this.wanted(u, n);
       if (want < live.length) {
         const front = u.s.side === 0 ? 1 : -1;
         // caen sobre todo los de adelante
@@ -436,11 +456,13 @@ export class BattleScene implements Scene {
     }
     const before = this.foes();
     const wall = this.b.wall?.hp ?? 0;
+    const said = this.b.orders.length;
     this.b.step();
     this.sync2();
     this.casualties();
     for (const e of this.b.ev) this.event(e, before);
     if (this.b.wall && this.b.wall.hp < wall) this.wallHit = this.t;
+    if (this.b.k % 10 === 0 || this.b.orders.length !== said || this.b.over) this.onStep?.();
   }
   /** Escuadras nuevas (oleadas): entran desde el borde. */
   private sync2(): void {

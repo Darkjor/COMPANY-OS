@@ -2,7 +2,7 @@
 import { cleanOrders } from "../core/battle.ts";
 import { applyCity } from "../core/city.ts";
 import { GameError, fail, type CityCmd, type CityEvent, type FormId } from "../core/types.ts";
-import { FullError, Game, newId, newWorld, worldRow, type CityDoc, type World } from "./game.ts";
+import { FullError, Game, newId, newWorld, outage, StuckError, worldRow, type CityDoc, type World } from "./game.ts";
 import type { Store, Tx } from "./store.ts";
 
 export interface Env {
@@ -100,6 +100,15 @@ async function oops(env: Env, b: Body, now: number): Promise<void> {
   });
 }
 
+/** Lo mismo, cuando lo que truena es el servidor. Nunca lanza: anotar una falla no puede causar otra. */
+async function ouch(env: Env, what: string, e: unknown, now: number): Promise<void> {
+  console.error(e);
+  if (outage(e) || !calm("servidor", 20, 60_000, now)) return;
+  const x = e as { message?: string; stack?: string } | null;
+  const at = (x?.stack ?? "").split("\n").filter((l) => /:\d+:\d+/.test(l)).slice(0, 5).map((l) => l.trim().replace(/(file:\/\/)?\/\S*\/(src|api|node_modules)\//, "$2/")).join(" | ");
+  await oops(env, { m: `${what}: ${x?.message ?? String(e)}`, at, v: env.v ?? "", ua: "servidor" }, now).catch((y: unknown) => console.error(y));
+}
+
 /** `con` es «mundo.persona» de quien pasó el enlace: se llega a su mismo mundo mientras quede un lugar. */
 async function guest(env: Env, now: number, con: string): Promise<object> {
   const [w0 = "", by = ""] = con.split(".");
@@ -180,7 +189,10 @@ export async function handle(env: Env, raw: unknown, ip = ""): Promise<object> {
       return { ok: true };
     }
     if (op === "guest" || op === "login" || op === "rescue") {
-      if (!env.local) limit(`ip:${ip}:${op}`, op === "guest" ? 60 : 20, 10 * 60_000, now);
+      if (!env.local) {
+        limit(`ip:${ip}:${op}`, op === "guest" ? 60 : 20, 10 * 60_000, now);
+        if (op === "guest") limit(`ip:${ip}:dia`, 300, 24 * 3_600_000, now);
+      }
       if (op === "guest") return await guest(env, now, str(b.con).slice(0, 60));
       return await login(env, b, now, op === "rescue");
     }
@@ -206,23 +218,47 @@ export async function handle(env: Env, raw: unknown, ip = ""): Promise<object> {
       });
       if (out) return out;
     }
-    return await env.store.tx(`mundo:${w}`, async (t) => {
-      const x = await Game.enter(t, w, uid, id, now);
-      if (!x) throw new AuthError();
-      if (now - x.tok.n > 6 * 3_600_000) await t.put("tok", { ...x.tok, n: now });
-      await x.g.settle();
-      if (x.d.off !== undefined) await x.g.wake(x.d);
-      await x.g.here(x.d);
-      const out = await answer(x.g, x.d);
-      await x.g.flush();
-      return out;
-    });
+    if (op === "protect") {
+      // se muele antes de pedir el turno: tarda, y mientras tanto nadie más podría jugar en ese mundo
+      limit(`ip:${ip}:protect`, 20, 10 * 60_000, now);
+      limit(`protege:${uid}`, 6, 10 * 60_000, now);
+      b.safe = await newPass(b.pass);
+    }
+    for (let n = 0; ; n++) {
+      try {
+        return await env.store.tx(`mundo:${w}`, async (t) => {
+          const x = await Game.enter(t, w, uid, id, now);
+          if (!x) throw new AuthError();
+          if (now - x.tok.n > 6 * 3_600_000) await t.put("tok", { ...x.tok, n: now });
+          await x.g.settle();
+          if (x.d.off !== undefined) await x.g.wake(x.d);
+          await x.g.here(x.d);
+          const out = await answer(x.g, x.d);
+          await x.g.flush();
+          return out;
+        });
+      } catch (e) {
+        if (!(e instanceof StuckError) || n >= 12) throw e;
+        await env.store.tx(`mundo:${w}`, (t) => Game.aside(t, w, e, now));
+        await ouch(env, `Se apartó ${e.k} de ${w}`, e.why, now);
+      }
+    }
   } catch (e) {
     if (e instanceof AuthError) return { err: "Tu sesión terminó. Vuelve a entrar.", auth: true };
     if (e instanceof GameError) return { err: e.message };
-    console.error(e);
+    await ouch(env, str((raw as Body | null)?.op).slice(0, 12), e, now);
     return { err: "Algo se rompió de nuestro lado. Inténtalo otra vez." };
   }
+}
+interface Pass { salt: string; pass: string; rescue: string; code: string }
+/** Una contraseña nueva, molida y con su código de rescate. */
+async function newPass(x: unknown): Promise<Pass> {
+  const p = str(x);
+  if (p.length < 6 || p.length > 100) fail("La contraseña necesita al menos 6 caracteres.");
+  const ABC = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  const code = [...bytes(12)].map((y) => ABC[y % ABC.length]).join("");
+  const salt = hex(bytes(16));
+  return { salt, pass: await slow(p, salt), rescue: await slow(code, salt), code };
 }
 
 /** Lo que no cambia nada: se contesta con una foto, sin esperar turno. */
@@ -266,6 +302,9 @@ async function run(g: Game, d: CityDoc, op: string, b: Body, tok: string): Promi
       return {};
     case "home":
       return { ticket: await g.homeFight(d, b.w === "puerta" ? "puerta" : "marea", ["muro", "cuna", "abanico"].includes(form) ? form : "abanico", !!b.dragon) };
+    case "go":
+      await g.begin(d, str(b.id), str(b.i).slice(0, 24));
+      return {};
     case "fight":
       return await g.fight(d, str(b.id), Array.isArray(b.orders) ? cleanOrders(b.orders) : null);
     case "reports":
@@ -333,17 +372,13 @@ async function run(g: Game, d: CityDoc, op: string, b: Body, tok: string): Promi
     case "corHelp":
       return { helped: await g.corHelp(d) };
     case "name":
+      limit(`nombre:${d.uid}`, 10, 24 * 3_600_000, g.now);
       await rename(g, d, b.name);
       return {};
     case "protect": {
-      const p = str(b.pass);
-      if (p.length < 6 || p.length > 100) fail("La contraseña necesita al menos 6 caracteres.");
+      const { code, ...safe } = b.safe as Pass;
       const A = (await g.t.get<Account>("acc", d.uid)) ?? fail("No encontramos tu cuenta.");
-      const ABC = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-      const code = [...bytes(12)].map((x) => ABC[x % ABC.length]).join("");
-      A.d.salt = hex(bytes(16));
-      A.d.pass = await slow(p, A.d.salt);
-      A.d.rescue = await slow(code, A.d.salt);
+      Object.assign(A.d, safe);
       await g.t.put("acc", A);
       d.safe = true;
       g.mark(d);
