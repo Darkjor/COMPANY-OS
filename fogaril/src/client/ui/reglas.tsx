@@ -10,7 +10,7 @@ function Text() {
     <div class="pila leer">
       <h3>Qué guardamos</h3>
       <ul>
-        <li>Tu nombre en el juego, tu ciudad y lo que pasa en ella.</li>
+        <li>Tu nombre en el juego, el personaje que escogiste, tu ciudad y lo que pasa en ella.</li>
         <li>Lo que escribes en la charla. Se borra a los cinco días.</li>
         <li>Si pones contraseña, solo una huella de ella. Nadie puede leerla, tampoco nosotros.</li>
         <li>Los mensajes que alguien reporta, durante treinta días.</li>
@@ -32,7 +32,7 @@ function Text() {
         <li>Si tres personas distintas lo reportan, el mensaje se quita y su autor no puede escribir en una hora. Quien insiste puede perder la cuenta.</li>
       </ul>
       <h3>Juego limpio</h3>
-      <p>Una cuenta por persona y sin programas que jueguen por ti. Atacar ciudades es parte del juego; molestar a la gente, no. Nada se vende: las ascuas se ganan jugando.</p>
+      <p>Una cuenta por persona y sin programas que jueguen por ti. Atacar ciudades es parte del juego; molestar a la gente, no. Nada se vende: las ascuas, las llaves y las velas se ganan jugando.</p>
       <p>Pensado para mayores de 13 años. Si tienes menos, juega con permiso de tu familia.</p>
       {CONTACT ? <p>Dudas o quejas: <a href={CONTACT.includes("@") ? `mailto:${CONTACT}` : CONTACT} target="_blank" rel="noopener">{CONTACT}</a></p> : null}
     </div>

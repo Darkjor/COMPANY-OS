@@ -1,4 +1,5 @@
 /** Almacén sobre Postgres. Un candado por mundo mantiene el orden aunque haya varios servidores. */
+import postgres from "postgres";
 import type { Find, Only, Row, Store, Tx } from "./store.ts";
 
 type Rec = Record<string, unknown>;
@@ -7,6 +8,12 @@ interface Sql {
   begin<T>(fn: (t: Sql) => Promise<T>): Promise<T>;
   begin<T>(how: string, fn: (t: Sql) => Promise<T>): Promise<T>;
 }
+/**
+ * Abre la base. Lo que viaja va cifrado siempre que la base sepa hacerlo, aunque la dirección no lo pida. La conexión se
+ * queda abierta un minuto sin uso: la gente se pone al día cada 25 segundos, y volver a conectar cuesta más que preguntar.
+ */
+export const abre = (url: string, max: number): postgres.Sql => postgres(url, { max, prepare: false, idle_timeout: 60, onnotice: () => undefined, ...(/[?&]ssl(mode)?=/.test(url) ? {} : { ssl: "prefer" as const }) });
+
 const row = <T>(x: Rec): Row<T> => ({ id: x.id as string, w: x.w as string, a: x.a as string, b: x.b as string, n: Number(x.n), d: (typeof x.d === "string" ? JSON.parse(x.d) : x.d) as T });
 const COLS = "id, w, a, b, n, d";
 const PUT = "insert into fogaril.docs (k, id, w, a, b, n, d) values ($1, $2, $3, $4, $5, $6, $7::text::jsonb) on conflict (k, id) do update set w = excluded.w, a = excluded.a, b = excluded.b, n = excluded.n, d = excluded.d";

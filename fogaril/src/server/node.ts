@@ -30,9 +30,8 @@ function pack(f: string, tag: string): Buffer {
 async function openStore(): Promise<Store> {
   const url = process.env.DATABASE_URL;
   if (url) {
-    const { default: postgres } = await import("postgres");
-    const { PgStore } = await import("./pg.ts");
-    return new PgStore(postgres(url, { max: Number(process.env.DB_POOL ?? 10), prepare: false, onnotice: () => undefined }));
+    const { abre, PgStore } = await import("./pg.ts");
+    return new PgStore(abre(url, Number(process.env.DB_POOL ?? 10)));
   }
   const file = process.env.DATA_FILE ?? "";
   const m = new MemStore();

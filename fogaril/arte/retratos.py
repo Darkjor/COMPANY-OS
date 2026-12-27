@@ -6,6 +6,7 @@ import importlib
 import os
 import sys
 
+import bpy
 import numpy as np
 from PIL import Image
 from scipy.spatial import cKDTree
@@ -182,6 +183,79 @@ def pelo_sargazo(fig, pz):
 PELAJE = {"arponero": pelo_arponero, "sabueso": pelo_sabueso, "minotauro": pelo_minotauro, "porteador": pelo_porteador, "sargazo": pelo_sargazo}
 
 
+# lumbre que se lleva en la mano, en el báculo o en la corona
+FLAMAS = {"mago": {"ascua", "llama_mano"}, "nigromante": {"llama_b", "llama_m"}, "farera": {"faro", "llama_m"}}
+
+
+def lumbre(o, v, frio):
+    """Convierte una llama esculpida en fuego: el centro ciega, la orilla se deshace en el aire y alumbra lo que tiene cerca."""
+    z0, z1 = float(v[:, 2].min()), float(v[:, 2].max())
+    m = bpy.data.materials.new("lumbre")
+    m.use_nodes = True
+    N, L = m.node_tree.nodes, m.node_tree.links
+    N.clear()
+
+    def op(t, a, b=0.0, c=None):
+        n = N.new("ShaderNodeMath")
+        n.operation = t
+        for i, x in enumerate((a, b) if c is None else (a, b, c)):
+            if isinstance(x, (int, float)):
+                n.inputs[i].default_value = x
+            else:
+                L.new(x, n.inputs[i])
+        return n.outputs[0]
+
+    def paso(x, a, b):
+        n = N.new("ShaderNodeMapRange")
+        n.interpolation_type = "SMOOTHSTEP"
+        n.inputs[1].default_value, n.inputs[2].default_value = a, b
+        L.new(x, n.inputs[0])
+        return n.outputs[0]
+    pos = N.new("ShaderNodeNewGeometry").outputs["Position"]
+    sep = N.new("ShaderNodeSeparateXYZ")
+    L.new(pos, sep.inputs[0])
+    alto = op("DIVIDE", op("SUBTRACT", sep.outputs["Z"], z0), z1 - z0)
+    mp = N.new("ShaderNodeMapping")
+    mp.inputs["Scale"].default_value = (1, 1, 0.32)
+    L.new(pos, mp.inputs[0])
+    ru = N.new("ShaderNodeTexNoise")
+    ru.inputs["Scale"].default_value, ru.inputs["Detail"].default_value = 34, 3
+    L.new(mp.outputs[0], ru.inputs[0])
+    aire = op("SUBTRACT", ru.outputs[0], 0.5)
+    lw = N.new("ShaderNodeLayerWeight")
+    lw.inputs[0].default_value = 0.5
+    dentro = op("SUBTRACT", 1.0, lw.outputs["Facing"])
+    calor = op("SUBTRACT", op("ADD", dentro, op("MULTIPLY", aire, 0.9)), op("MULTIPLY", alto, 0.42))
+    cr = N.new("ShaderNodeValToRGB")
+    cr.color_ramp.interpolation = "B_SPLINE"
+    tonos = ((0, (0.30, 0.012, 0.0)), (0.30, (0.95, 0.10, 0.004)), (0.62, (1.0, 0.30, 0.02)), (1.0, (1.0, 0.68, 0.20))) if not frio else ((0, (0.0, 0.05, 0.06)), (0.30, (0.0, 0.42, 0.34)), (0.62, (0.02, 0.80, 0.52)), (1.0, (0.45, 1.0, 0.80)))
+    e = cr.color_ramp.elements
+    while len(e) > 1:
+        e.remove(e[0])
+    e[0].position, e[0].color = tonos[0][0], (*tonos[0][1], 1)
+    for p, c in tonos[1:]:
+        e.new(p).color = (*c, 1)
+    L.new(calor, cr.inputs[0])
+    em = N.new("ShaderNodeEmission")
+    L.new(cr.outputs[0], em.inputs[0])
+    L.new(op("ADD", 0.45, op("MULTIPLY", paso(calor, 0.10, 0.95), 1.35)), em.inputs[1])
+    # abajo nace delgada; arriba y en la orilla se deshace
+    al = op("MULTIPLY", paso(op("SUBTRACT", op("ADD", dentro, aire), op("MULTIPLY", alto, 0.30)), 0.02, 0.62), paso(alto, -0.02, 0.16))
+    mx = N.new("ShaderNodeMixShader")
+    L.new(al, mx.inputs[0])
+    L.new(N.new("ShaderNodeBsdfTransparent").outputs[0], mx.inputs[1])
+    L.new(em.outputs[0], mx.inputs[2])
+    L.new(mx.outputs[0], N.new("ShaderNodeOutputMaterial").inputs[0])
+    o.data.materials.clear()
+    o.data.materials.append(m)
+    o.visible_shadow = False
+    d = bpy.data.lights.new("lumbre", "POINT")
+    d.energy, d.shadow_soft_size, d.color = 5.5 * (z1 - z0) / 0.3, 0.03, (1.0, 0.45, 0.12) if not frio else (0.12, 1.0, 0.72)
+    q = bpy.data.objects.new("lumbre", d)
+    q.location = (float(v[:, 0].mean()), float(v[:, 1].mean()), z0 + (z1 - z0) * 0.42)
+    bpy.context.scene.collection.objects.link(q)
+
+
 def retrato(u, sal, tmp, w, muestras):
     ruta = os.path.join(sal, u + ".webp")
     if os.path.exists(ruta):
@@ -198,6 +272,9 @@ def retrato(u, sal, tmp, w, muestras):
     piezas = sculpt(fig, fig.poses.get("retrato"), 0.0085)
     objs = [o for _, o, *_ in piezas]
     lo, hi = bounds(objs)
+    for p, o, v, _ in piezas:
+        if p.name in FLAMAS.get(u, ()):
+            lumbre(o, np.asarray(v), u in FRIOS)
     alto = hi[2] - lo[2]
     k, zc, az, el = ENCUADRE[u]
     c = np.array([(lo[0] + hi[0]) / 2 * 0.6, (lo[1] + hi[1]) / 2 * 0.6, lo[2] + alto * zc])

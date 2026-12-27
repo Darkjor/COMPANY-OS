@@ -85,9 +85,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error("Falta DATABASE_URL: la dirección de la base del juego.");
     process.exit(2);
   }
-  const { default: postgres } = await import("postgres");
-  const { PgStore } = await import("../src/server/pg.ts");
-  const sql = postgres(url, { max: 1, prepare: false, onnotice: () => undefined });
+  const { abre, PgStore } = await import("../src/server/pg.ts");
+  const sql = abre(url, 1);
   const store = new PgStore(sql);
   const [what = "", name = "", more = ""] = process.argv.slice(2);
   try {
