@@ -14,7 +14,7 @@ import type { CityDoc, MarchDoc } from "../src/server/game.ts";
 import { serve } from "../src/server/node.ts";
 import { MemStore } from "../src/server/store.ts";
 import { cuentas } from "./cuentas.ts";
-import { GL, playwright, press } from "./pagina.ts";
+import { launch, phone, press } from "./pagina.ts";
 
 const i = process.argv.indexOf("--fotos");
 const FOTOS = i > 0 ? process.argv[i + 1]! : "";
@@ -43,8 +43,8 @@ class Persona {
     this.touch = touch;
   }
   async open(b: Browser, url = URL0): Promise<this> {
-    const c = await b.newContext({ viewport: { width: this.w, height: this.h }, deviceScaleFactor: 1, hasTouch: this.touch, isMobile: this.touch });
-    await c.addInitScript(() => localStorage.setItem("fogaril.ahorro", "1"));
+    const c = await b.newContext({ viewport: { width: this.w, height: this.h }, deviceScaleFactor: 1, ...phone(this.touch) });
+    await c.addInitScript(() => void (location.protocol === "http:" && localStorage.setItem("fogaril.ahorro", "1")));
     this.p = await c.newPage();
     this.p.on("console", (m) => {
       if (["error", "warning"].includes(m.type()) && !/GPU stall|WebGL-/.test(m.text())) bad.push(`${this.name}, consola: ${m.text().slice(0, 200)}`);
@@ -164,7 +164,7 @@ const caro = new Persona("Caro", 820, 1180, true);
 const srv = serve(store, PORT);
 let code = 1;
 try {
-  const b = await playwright().chromium.launch({ args: GL });
+  const b = await launch();
   let link = "";
   await step("Ana entra y saca su enlace para invitar", [ana], async () => {
     await ana.open(b);

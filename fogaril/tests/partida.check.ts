@@ -84,6 +84,23 @@ test("empieza en la portada y entra a la práctica", async () => {
   expect(document.querySelector(".velo")).toBeTruthy();
 });
 
+test("la primera vez que se abre el mapa se va al lugar pedido, y no se dice que está solo antes de saberlo", async () => {
+  const { map } = await import("../src/client/ui/nav.ts");
+  const { sitesIn } = await import("../src/core/world.ts");
+  const { dist } = await import("../src/core/hex.ts");
+  const s = M.app.s!;
+  const far = sitesIn(s.world.seed, s.me.q, s.me.r, 14).find((x) => x.k === "cumbre" && dist(s.me.q, s.me.r, x.q, x.r) > 11)!;
+  M.nav.site(far.q, far.r);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(texto(document.querySelector(".hoja")!)).toContain("Mirando quién vive ahí");
+  await pasa(3000);
+  expect(map.center()).toEqual([far.q, far.r]);
+  expect(texto(document.querySelector(".hoja")!)).not.toContain("Mirando");
+  M.nav.close();
+  M.nav.go("city");
+  await pasa(300);
+});
+
 test("la guía lleva del huevo al primer campamento sin que nadie explique nada", async () => {
   const diario: string[] = [];
   const t0 = Date.now();
@@ -141,16 +158,27 @@ test("se ven las escenas", async () => {
 test("todas las hojas abren, en una ciudad nueva y en una avanzada", async () => {
   const { BUILDING_IDS, TROOP_IDS } = await import("../src/core/data.ts");
   const s = M.app.s!;
+  /** Ningún botón se rehace solo en un latido: si se rehace con el dedo encima, ese toque se pierde. */
+  const quietos = async (n: string): Promise<void> => {
+    const l = $$("button, input");
+    M.nav.poke();
+    await vi.advanceTimersByTimeAsync(1);
+    M.nav.poke();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(l.filter((x) => !x.isConnected).map(texto), n).toEqual([]);
+  };
   const todas = async (): Promise<void> => {
     for (const k of ["ejercito", "encargos", "charla", "rango", "bolsa", "ajustes", "marea", "nacar", "mas", "buscar", "puerta", "informes", "cordada"] as const) {
       M.nav.open({ k } as never);
       await pasa(120);
       expect(document.querySelector(".hoja h2"), k).toBeTruthy();
+      await quietos(k);
     }
     for (const b of BUILDING_IDS) for (const tab of [0, 1]) {
       M.nav.open({ k: "edificio", b, tab });
       await pasa(60);
       expect(texto(document.querySelector(".hoja h2")!), b).toBeTruthy();
+      await quietos(b);
     }
   };
   await todas();

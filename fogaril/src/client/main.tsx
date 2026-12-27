@@ -136,7 +136,7 @@ function Game() {
       <Panels h={h} />
       {nav.gains ? <div key={nav.gains.id} class="gana"><Costs c={nav.gains.bag} /></div> : null}
       <Fiesta />
-      {app.down ? <div class="red" role="status">Sin conexión. Reintentando…</div> : null}
+      {app.down ? <div class="red" role="status">Sin conexión. Reintentando…</div> : app.old ? <button type="button" class="red nueva" onClick={() => app.reload()}>Salió una versión nueva. Toca para cargarla.</button> : null}
       {stage.lost ? <button type="button" class="red" onClick={() => location.reload()}>El teléfono pausó la imagen. Toca para volver.</button> : null}
     </div>
   );
@@ -194,6 +194,8 @@ export function boot(host: HTMLElement): void {
     return;
   }
   stage.onLost = () => nav.poke();
+  addEventListener("error", (e) => app.oops(e.error, e.message));
+  addEventListener("unhandledrejection", (e) => app.oops(e.reason, String(e.reason)));
   addEventListener("pointerdown", snd.unlock);
   addEventListener("keydown", snd.unlock);
   addEventListener("click", (e) => {

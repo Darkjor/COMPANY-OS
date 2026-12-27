@@ -17,7 +17,7 @@ import { Stats, Versus } from "./libro.tsx";
 import { leads, nav, type Hint, type Panel } from "./nav.ts";
 
 type P = Extract<Panel, { k: "edificio" }>;
-interface View { body: ComponentChildren; foot?: ComponentChildren }
+interface View { body: ComponentChildren; foot?: ComponentChildren; /** Lo elegido, para tenerlo a la vista. */ show?: string }
 const JOB: Partial<Record<BuildingId, string>> = { nido: "Dragona", cuartel: "Entrenar", academia: "Investigar", enfermeria: "Curar", muralla: "Marea", atalaya: "Vigilancia" };
 
 export function Edificio({ p, h }: { p: P; h: Hint | null }) {
@@ -38,7 +38,7 @@ export function Edificio({ p, h }: { p: P; h: Hint | null }) {
   else v = watch(c);
   const art = p.b === "nido" && tab === 0 ? undefined : l || c.builds.some((j) => j.b === p.b) ? url(`ciudad/${buildingArt(p.b, l)}`) : undefined;
   return (
-    <Sheet title={BUILDINGS[p.b].name} lvl={l ? `Nivel ${l}` : "Sin construir"} art={art} {...(two ? { tabs: [JOB[p.b]!, "Mejorar"], tab, onTab: (i: number) => nav.open({ ...p, tab: i }) } : {})} foot={v.foot}>
+    <Sheet title={BUILDINGS[p.b].name} lvl={l ? `Nivel ${l}` : "Sin construir"} art={art} {...(two ? { tabs: [JOB[p.b]!, "Mejorar"], tab, onTab: (i: number) => nav.open({ ...p, tab: i }) } : {})} foot={v.foot} show={v.show}>
       {v.body}
     </Sheet>
   );
@@ -235,6 +235,7 @@ function study(c: City, p: P, guide: Hint | null): View {
   const why = studyBlock(c, id);
   const cost = l < KNOW_MAX ? knowCost(id, l + 1) : {};
   return {
+    show: id,
     body: (
       <>
         {j ? (

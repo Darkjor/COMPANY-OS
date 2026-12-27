@@ -6,6 +6,7 @@
  *   node tools/navegador.ts --fotos dir   además guarda una foto de cada pantalla nueva
  *   node tools/navegador.ts --solo pc     un solo tamaño: tel, acostado, tableta o pc
  *   node tools/navegador.ts --tam 932x430 un tamaño cualquiera
+ *   MOTOR=firefox node tools/navegador.ts en Firefox, o con MOTOR=webkit en el motor de Safari
  *
  * Usa el Playwright que haya en la máquina (no es dependencia del juego). Levanta su propio servidor en memoria y lo apaga.
  */
@@ -13,7 +14,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Browser, Page } from "playwright";
-import { GL, playwright, press } from "./pagina.ts";
+import { launch, phone, press, tap } from "./pagina.ts";
 
 const arg = (n: string): string => {
   const i = process.argv.indexOf(n);
@@ -72,6 +73,8 @@ function look() {
     const k = getComputedStyle(e).position === "absolute" ? null : e.closest("button")?.getBoundingClientRect();
     if (r.left < box.left - 1.5 || r.right > box.right + 1.5 || (k && (r.bottom > k.bottom + 3 || r.right > k.right + 1.5))) cut.push(w.currentNode.textContent.trim().slice(0, 40));
   }
+  // con letra de menos de 16 px, el iPhone acerca la página entera al tocar un campo
+  for (const e of document.querySelectorAll("input:not([type=range]), textarea, select")) if (vis(e) && parseFloat(getComputedStyle(e).fontSize) < 16) cut.push(`campo con letra chica: ${e.getAttribute("aria-label") ?? e.className}`);
   const main = [...document.querySelectorAll(".hoja .pie .btn, .hoja footer .btn, .final .btn, .velo .btn")].filter(vis).map(where).filter((x) => x.bad.startsWith("fuera"));
   return {
     velo: q(".velo h2")?.textContent ?? "", hoja: q(".hoja h2")?.textContent ?? "", final: q(".final h2")?.textContent ?? "",
@@ -105,9 +108,9 @@ async function detail(p: Page): Promise<number> {
 
 async function session(b: Browser, s: (typeof SIZES)[number], sheets: boolean): Promise<string[]> {
   const bad = new Set<string>();
-  const c = await b.newContext({ viewport: { width: s.w, height: s.h }, deviceScaleFactor: 1, hasTouch: s.touch, isMobile: s.touch });
+  const c = await b.newContext({ viewport: { width: s.w, height: s.h }, deviceScaleFactor: 1, ...phone(s.touch) });
   // sin tarjeta gráfica cada cuadro cuesta mucho: con el ahorro de batería la revisión alcanza a jugar
-  await c.addInitScript(() => localStorage.setItem("fogaril.ahorro", "1"));
+  await c.addInitScript(() => void (location.protocol === "http:" && localStorage.setItem("fogaril.ahorro", "1")));
   const p = await c.newPage();
   p.on("console", (m) => {
     if (["error", "warning"].includes(m.type()) && !/GPU stall|WebGL-/.test(m.text())) bad.add(`consola: ${m.text().slice(0, 200)}`);
@@ -125,7 +128,6 @@ async function session(b: Browser, s: (typeof SIZES)[number], sheets: boolean): 
     mkdirSync(dir, { recursive: true });
     await p.screenshot({ path: `${dir}/${String(++n).padStart(2, "0")}-${t.replace(/[^\p{L}\d-]+/gu, "_").slice(0, 50)}.png` });
   };
-  const tap = (x: number, y: number): Promise<void> => (s.touch ? p.touchscreen.tap(x, y) : p.mouse.click(x, y));
   const t0 = Date.now();
   await p.goto(`http://127.0.0.1:${PORT}/`);
   await p.waitForSelector(".portada", { timeout: 20_000 });
@@ -201,7 +203,7 @@ async function session(b: Browser, s: (typeof SIZES)[number], sheets: boolean): 
     }
     idle = 0;
     if (v.hit.bad) bad.add(`la guía señala «${v.hit.text}» ${v.hit.bad} en ${at}`);
-    await tap(v.hit.x, v.hit.y);
+    await tap(p, s.touch, v.hit.x, v.hit.y);
     await p.waitForTimeout(380);
   }
   if (quests.size < 7) bad.add(`la guía solo llegó a ${quests.size} encargos: ${[...quests].join(", ")}`);
@@ -244,6 +246,20 @@ async function tour(p: Page, touch: boolean, bad: Set<string>, photo: (t: string
   await p.waitForTimeout(500);
   const items = await p.locator(".hoja .renglon b").allTextContents();
   if (items.length < 6) bad.add(`el menú Más solo trae ${items.length} renglones`);
+  // un clic lento, de los de verdad: baja, espera más de un latido y sube
+  await clear();
+  const slow = await p.evaluate(() => {
+    const r = [...document.querySelectorAll(".abajo button")].find((x) => x.textContent?.includes("Ejército"))?.getBoundingClientRect();
+    return r ? [r.x + r.width / 2, r.y + r.height / 2] : null;
+  });
+  if (slow) {
+    await p.mouse.move(slow[0]!, slow[1]!);
+    await p.mouse.down();
+    await p.waitForTimeout(750);
+    await p.mouse.up();
+    await p.waitForTimeout(300);
+    if (!(await p.evaluate(look)).hoja) bad.add("un clic lento en «Ejército» se pierde");
+  }
   for (const t of items) {
     await clear();
     await open("Más");
@@ -271,7 +287,6 @@ if (!existsSync(`${ROOT}dist/index.html`)) {
   console.error("Falta construir el juego: npm run build");
   process.exit(2);
 }
-const { chromium } = playwright();
 const srv = spawn(process.execPath, ["src/server/node.ts"], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), DATABASE_URL: "", DATA_FILE: "" }, stdio: ["ignore", "pipe", "inherit"] });
 let code = 1;
 try {
@@ -279,7 +294,7 @@ try {
     srv.stdout.once("data", () => ok());
     srv.once("exit", () => no(new Error("el servidor no arrancó")));
   });
-  const b = await chromium.launch({ args: GL });
+  const b = await launch();
   // de tres en tres: más a la vez y los cuadros no alcanzan ni para tocar un botón
   const jobs = SIZES.flatMap((s) => [false, true].map((x) => () => session(b, s, x).catch((e: Error) => [`${s.id}: se detuvo: ${e.message.split("\n")[0]}`])));
   const out: string[] = [];

@@ -9,6 +9,8 @@ export interface Tx {
   put<T>(k: string, r: Row<T>): Promise<void>;
   del(k: string, id: string): Promise<void>;
   find<T>(k: string, f: Find): Promise<Row<T>[]>;
+  /** Borra de un golpe todo lo que cumple, sin traerlo. */
+  purge(k: string, f: Omit<Find, "desc" | "limit">): Promise<void>;
   /** Aparta un id que debe ser único en todos los mundos (los nombres). Falso si ya es de otra persona (columna a). */
   claim<T>(k: string, r: Row<T>): Promise<boolean>;
 }
@@ -75,6 +77,9 @@ export class MemStore implements Store {
           const out = [...all.values()].filter((r) => (f.w === undefined || r.w === f.w) && (!as || as.has(r.a)) && (!bs || bs.has(r.b)) && (f.min === undefined || r.n >= f.min) && (f.max === undefined || r.n <= f.max));
           out.sort((x, y) => (f.desc ? y.n - x.n : x.n - y.n) || (x.id < y.id ? -1 : 1));
           return copy(out.slice(0, f.limit ?? 500)) as Row<U>[];
+        },
+        purge: async (k, f) => {
+          for (const r of await t.find(k, { ...f, limit: Infinity })) w.set(`${k}\n${r.id}`, null);
         },
       };
       let v: T;

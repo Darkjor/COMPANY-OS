@@ -28,6 +28,7 @@ const SAY: Record<string, string> = {
   galeon: "Un barco encallado en una montaña. No preguntes cómo. Adentro sigue la tripulación.",
   cumbre: "Nadie vive aquí todavía.",
 };
+const LIT = "Una torre encendida. A quien la cuida le da más de su recurso y le extiende la luz.";
 const KIND: Record<string, string> = { camp: "Campamento", fogaril: "Fogaril", ruina: "Ruinas", senorio: "Señorío", galeon: "Galeón", nacar: "Nácar", cumbre: "Cumbre" };
 
 export function Sitio({ q, r, h }: { q: number; r: number; h: Hint | null }) {
@@ -79,6 +80,8 @@ export function Sitio({ q, r, h }: { q: number; r: number; h: Hint | null }) {
   }
   const S = it.s!;
   if (S.k === "nacar") return <Nacar />;
+  // una cumbre o un fogaril lejanos pueden tener dueño: hasta que conteste el servidor no se dice que están solos
+  if ((S.k === "cumbre" || S.k === "fogaril") && !map.known(q, r)) return <Sheet title={S.k === "cumbre" ? "Una cumbre" : S.name} art={art} short><p class="vacio">Mirando quién vive ahí…</p></Sheet>;
   const v = it.v;
   const down = (v?.down ?? 0) - now;
   const own = v?.own;
@@ -90,7 +93,7 @@ export function Sitio({ q, r, h }: { q: number; r: number; h: Hint | null }) {
   const lvl = S.k === "ruina" || S.k === "cumbre" ? undefined : `Nivel ${S.l}`;
   const goes = S.k !== "cumbre" && !seen && !friend && !mine;
   const loot = S.k === "ruina" ? ruinGift(c.ruins.length) : S.k === "fogaril" || S.k === "cumbre" ? null : siteLoot(S);
-  const stop = !ok ? "Está fuera del alcance de tu luz. Haz crecer a tu dragona o enciende un fogaril más cerca." : down > 0 ? `Ya no queda nadie. Vuelven en ${dur(down)}.` : calm > 0 && !mine ? `Acaban de encenderlo. Se puede disputar en ${dur(calm)}.` : S.k === "fogaril" && !mine && litFull(c) ? "Tu Fortaleza ya no puede con más fogariles." : "";
+  const stop = !ok ? "Está fuera del alcance de tu luz. Haz crecer a tu dragona o enciende un fogaril más cerca." : down > 0 ? `Ya no queda nadie. Vuelven en ${dur(down)}.` : calm > 0 && !mine ? `Acaban de encenderlo. ${friend ? "Nadie se lo puede quitar" : "Se puede disputar"} en ${dur(calm)}.` : S.k === "fogaril" && !mine && litFull(c) ? "Tu Fortaleza ya no puede con más fogariles." : "";
   return (
     <Sheet
       title={S.name} lvl={lvl} art={art} short
@@ -109,7 +112,7 @@ export function Sitio({ q, r, h }: { q: number; r: number; h: Hint | null }) {
       }
     >
       <div class="pila">
-        <p class="nota">{SAY[S.k] ?? ""}</p>
+        <p class="nota">{own ? LIT : SAY[S.k] ?? ""}</p>
         {stop ? <Tell n={down > 0 ? "reloj" : "luna"}>{stop}</Tell> : null}
         {seen ? <Tell n="si" c="verde">Ya la exploraste.</Tell> : null}
         {own ? <Tell n="fogaril" c={mine ? "oro" : friend ? "verde" : "rojo"}>{mine ? "Es tuyo." : `Lo tiene ${own.tag ? `[${own.tag}] ` : ""}${own.name}.`}</Tell> : null}

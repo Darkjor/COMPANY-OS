@@ -693,6 +693,37 @@ describe("cuando alguien deja de venir", () => {
 });
 
 describe("cuando la red falla o alguien abusa", () => {
+  it("lo que truena en el navegador de la gente se anota junto, sin saber a quién", async () => {
+    const boom = { op: "fallo", m: "x is not a function", at: "at go (assets/index-abc.js:1:200)", v: "r1", ua: "Prueba/1.0" };
+    for (let i = 0; i < 3; i++) await call(boom);
+    await call({ ...boom, m: "otra cosa" });
+    await call({ op: "fallo", m: "" });
+    const seen = async (): Promise<{ m: string; n: number }[]> => (await store.look("x", (t) => t.find<{ m: string; n: number }>("err", { w: "" }))).map((x) => ({ m: x.d.m, n: x.d.n })).sort((a, b) => b.n - a.n);
+    expect(await seen()).toEqual([{ m: "x is not a function", n: 3 }, { m: "otra cosa", n: 1 }]);
+    // una sola red no puede llenar la lista
+    for (let i = 0; i < 15; i++) await handle(env, { op: "fallo", m: `ruido ${i}` }, "9.9.9.9");
+    expect((await seen()).length).toBe(12);
+    now += 31 * 24 * HOUR;
+    await call(boom);
+    expect(await seen()).toEqual([{ m: "x is not a function", n: 1 }]);
+  });
+  it("de cada persona se guardan sus últimos sesenta informes y nada más", async () => {
+    const [a, b] = [await new Player().join(), await new Player().join()];
+    const many = async (uid: string, n: number): Promise<void> => store.tx("mundo:m1", async (t) => {
+      for (let i = 0; i < n; i++) for (const k of ["rep", "rpl"]) await t.put(k, { id: `${uid}-${i}`, w: "m1", a: uid, b: "n", n: now - (n - i) * 1000, d: { id: `${uid}-${i}`, t: now, k: "nota", title: "x", text: "" } });
+    });
+    await many(a.s.me.uid, 90);
+    await many(b.s.me.uid, 20);
+    await a.do("reports");
+    const left = (k: string, uid: string): Promise<number> => store.look("x", async (t) => (await t.find(k, { w: "m1", a: uid })).length);
+    expect([await left("rep", a.s.me.uid), await left("rpl", a.s.me.uid)]).toEqual([60, 60]);
+    await b.do("reports");
+    expect(await left("rep", b.s.me.uid)).toBe(20);
+    // y a los catorce días se van aunque nadie los lea
+    now += 15 * 24 * HOUR;
+    await b.do("sync");
+    expect(await left("rep", a.s.me.uid)).toBe(0);
+  });
   it("quien vigila desde fuera se entera si la base no contesta", async () => {
     const ask = async (e: Env): Promise<[number, boolean]> => {
       const r = await httpHandler(e)(new Request("http://x/api"));

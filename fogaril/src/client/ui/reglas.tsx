@@ -14,6 +14,7 @@ function Text() {
         <li>Lo que escribes en la charla. Se borra a los cinco días.</li>
         <li>Si pones contraseña, solo una huella de ella. Nadie puede leerla, tampoco nosotros.</li>
         <li>Los mensajes que alguien reporta, durante treinta días.</li>
+        <li>Si el juego truena, qué parte falló y en qué navegador, durante treinta días y sin saber a quién le pasó.</li>
       </ul>
       <h3>Qué no guardamos</h3>
       <p>No pedimos correo, teléfono ni ubicación. No hay anuncios ni rastreadores. El juego usa tu dirección de internet un momento para frenar abusos y no la guarda. La empresa que aloja el juego puede llevar su propio registro técnico de visitas.</p>

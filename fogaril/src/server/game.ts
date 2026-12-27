@@ -549,10 +549,7 @@ export class Game {
     if (this.now - this.W.swept > HOUR) {
       this.W.swept = this.now;
       this.worldDirty = true;
-      for (const [k, age] of [["rep", 14 * DAY], ["rpl", 3 * DAY], ["cha", 5 * DAY], ["mod", 30 * DAY]] as [string, number][]) {
-        for (const x of await this.t.find(k, { w: this.W.id, max: this.now - age, limit: 300 })) await this.t.del(k, x.id);
-      }
-      for (const x of await this.t.find<SiteDoc>("sit", { w: this.W.id, max: this.now - HOUR, limit: 300 })) await this.t.del("sit", x.id);
+      await Promise.all(([["rep", 14 * DAY], ["rpl", 3 * DAY], ["cha", 5 * DAY], ["mod", 30 * DAY], ["sit", HOUR]] as [string, number][]).map(([k, age]) => this.t.purge(k, { w: this.W.id, max: this.now - age })));
       await this.tuck();
     }
   }
@@ -1294,6 +1291,8 @@ export class Game {
     const l = await this.t.find<Report>("rep", { w: this.W.id, a: d.uid, desc: true, limit: 60 });
     const out = l.map((x) => ({ ...x.d }));
     await Promise.all(l.filter((x) => !x.d.seen).map((x) => this.t.put("rep", { ...x, b: "", d: { ...x.d, seen: true } })));
+    // más allá de sesenta ya nadie los ve: se van, con sus repeticiones
+    if (l.length === 60) await Promise.all(["rep", "rpl"].map((k) => this.t.purge(k, { w: this.W.id, a: d.uid, max: l[59]!.n - 1 })));
     return out;
   }
   /** Lo último que un halcón tuyo vio en esa celda. No marca nada como leído. */
@@ -1310,8 +1309,8 @@ export class Game {
   async wipe(d: CityDoc): Promise<void> {
     if (d.cid) await this.corLeave(d, d.uid);
     for (const l of [...d.c.lit]) await this.quench(d, l.q, l.r);
-    for (const k of ["mar", "rep", "rpl", "pst", "fgt"]) for (const x of await this.t.find(k, { w: this.W.id, a: d.uid, limit: 500 })) await this.t.del(k, x.id);
-    for (const x of await this.t.find("cha", { w: this.W.id, b: d.uid, limit: 500 })) await this.t.del("cha", x.id);
+    for (const k of ["mar", "rep", "rpl", "pst", "fgt"]) await this.t.purge(k, { w: this.W.id, a: d.uid });
+    await this.t.purge("cha", { w: this.W.id, b: d.uid });
     // lo que reportó y lo que le reportaron también se va
     for (const x of await this.t.find<Flag>("mod", { w: this.W.id, limit: 5000 })) if (x.a === d.uid || x.d.by === d.uid) await this.t.del("mod", x.id);
     delete this.W.boss.dmg[d.uid];
@@ -1324,7 +1323,7 @@ export class Game {
   }
   /** Borra la cuenta, sus sesiones y su ciudad. */
   async erase(d: CityDoc): Promise<void> {
-    for (const x of await this.t.find("tok", { w: "", a: d.uid, limit: 500 })) await this.t.del("tok", x.id);
+    await this.t.purge("tok", { w: "", a: d.uid });
     await this.t.del("nam", d.name.toLowerCase());
     await this.t.del("acc", d.uid);
     await this.wipe(d);

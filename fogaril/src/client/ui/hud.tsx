@@ -132,6 +132,16 @@ export function Top({ h }: { h: Hint | null }) {
   );
 }
 
+/** Vive afuera de la barra a propósito: un componente declarado dentro de otro se rehace en cada latido, y el clic que cae en ese instante se pierde. */
+function Item({ n, t, on, c, go, hot }: { n: IconName; t: string; on: boolean; c?: number; go: () => void; hot?: boolean }) {
+  return (
+    <button type="button" class={`paso ${on ? "on" : ""} ${hot ? "guia" : ""}`} onClick={go}>
+      <Icon n={n} s={27} />
+      {t}
+      {c ? <span class="aviso num">{c}</span> : null}
+    </button>
+  );
+}
 export function Bottom({ h }: { h: Hint | null }) {
   const s = app.s!;
   const on = nav.panel?.k;
@@ -139,25 +149,18 @@ export function Bottom({ h }: { h: Hint | null }) {
   const lead = leads(h) && !h!.done && !nav.panel;
   const swap = lead && !!h!.scene && h!.scene !== nav.scene;
   const daily = DAILY(s.city).filter((d, i) => !s.city.day.ok[i] && dailyDone(s.city, d)).length;
-  const Item = ({ n, t, k, c, go, hot }: { n: IconName; t: string; k: string[]; c?: number; go: () => void; hot?: boolean }) => (
-    <button type="button" class={`paso ${k.includes(on ?? "") ? "on" : ""} ${hot ? "guia" : ""}`} onClick={go}>
-      <Icon n={n} s={27} />
-      {t}
-      {c ? <span class="aviso num">{c}</span> : null}
-    </button>
-  );
   return (
     <div class="abajo">
       <nav aria-label="Principal">
-        <Item n="dragona" t="Dragona" k={[]} go={() => nav.building("nido", { tab: 0 })} />
-        <Item n="ejercito" t="Ejército" k={["ejercito"]} go={() => nav.open({ k: "ejercito" })} />
+        <Item n="dragona" t="Dragona" on={false} go={() => nav.building("nido", { tab: 0 })} />
+        <Item n="ejercito" t="Ejército" on={on === "ejercito"} go={() => nav.open({ k: "ejercito" })} />
         <button type="button" class={`centro ${swap ? "guia" : ""}`} onClick={() => (nav.go(flip), snd.play("abre"))}>
           <HexBase hot={swap} />
           <Icon n={flip === "map" ? "mapa" : "ciudad"} s={32} />
           <span>{flip === "map" ? "Mapa" : "Ciudad"}</span>
         </button>
-        <Item n="cordada" t="Cordada" k={["cordada", "charla"]} c={s.cor ? s.cor.asks + s.cor.reqs : 0} go={() => nav.open({ k: "cordada" })} hot={lead && h!.btn === "cordada"} />
-        <Item n="mas" t="Más" k={["mas", "libro"]} c={s.unread + daily + newPages()} go={() => nav.open({ k: "mas" })} hot={lead && h!.btn === "marea"} />
+        <Item n="cordada" t="Cordada" on={on === "cordada" || on === "charla"} c={s.cor ? s.cor.asks + s.cor.reqs : 0} go={() => nav.open({ k: "cordada" })} hot={lead && h!.btn === "cordada"} />
+        <Item n="mas" t="Más" on={on === "mas" || on === "libro"} c={s.unread + daily + newPages()} go={() => nav.open({ k: "mas" })} hot={lead && h!.btn === "marea"} />
       </nav>
     </div>
   );

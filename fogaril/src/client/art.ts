@@ -19,7 +19,10 @@ interface Art {
   anexos: string[];
 }
 export const ART = raw as unknown as Art;
-export const url = (p: string): string => `${import.meta.env.BASE_URL}arte/${p}.webp`;
+/** Huella de cada imagen (tools/huellas.ts). En las pruebas no existe. */
+declare const __ARTE__: Record<string, string>;
+const MARK = typeof __ARTE__ === "object" ? __ARTE__ : {};
+export const url = (p: string): string => `${import.meta.env.BASE_URL}arte/${p}.webp${MARK[p] ? `?v=${MARK[p]}` : ""}`;
 /** Yesca, si su retrato ya está publicado. */
 export const yescaPic = (): string | null => (ART.anexos.includes("yesca") ? url("anexos/yesca") : null);
 

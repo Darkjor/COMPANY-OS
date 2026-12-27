@@ -11,6 +11,24 @@ const COLS = "id, w, a, b, n, d";
 const PUT = "insert into fogaril.docs (k, id, w, a, b, n, d) values ($1, $2, $3, $4, $5, $6, $7::text::jsonb) on conflict (k, id) do update set w = excluded.w, a = excluded.a, b = excluded.b, n = excluded.n, d = excluded.d";
 const all = <T>(k: string, r: Row<T>): unknown[] => [k, r.id, r.w, r.a, r.b, Math.round(r.n), JSON.stringify(r.d)];
 
+/** Las condiciones de una búsqueda, listas para un select o un delete. */
+function match(k: string, f: Find): { where: string; v: unknown[] } {
+  const v: unknown[] = [k];
+  let where = "k = $1";
+  const add = (s: string, x: unknown): void => {
+    v.push(x);
+    where += ` and ${s.replace("?", `$${v.length}`)}`;
+  };
+  if (f.w !== undefined) add("w = ?", f.w);
+  for (const c of ["a", "b"] as const) {
+    const x = f[c];
+    if (x !== undefined) add(Array.isArray(x) ? `${c} = any(?::text[])` : `${c} = ?`, x);
+  }
+  if (f.min !== undefined) add("n >= ?", Math.round(f.min));
+  if (f.max !== undefined) add("n <= ?", Math.round(f.max));
+  return { where, v };
+}
+
 /** Las consultas que se piden juntas (Promise.all) viajan juntas: con la base lejos, eso es lo que más tiempo ahorra. */
 const over = (q: Sql): Tx => ({
   get: async <U>(k: string, id: string) => {
@@ -21,22 +39,14 @@ const over = (q: Sql): Tx => ({
   del: async (k, id) => void (await q.unsafe("delete from fogaril.docs where k = $1 and id = $2", [k, id])),
   claim: async (k, r) => (await q.unsafe(`${PUT} where fogaril.docs.a = excluded.a returning id`, all(k, r))).length > 0,
   find: async <U>(k: string, f: Find) => {
-    const v: unknown[] = [k];
-    let where = "k = $1";
-    const add = (s: string, x: unknown): void => {
-      v.push(x);
-      where += ` and ${s.replace("?", `$${v.length}`)}`;
-    };
-    if (f.w !== undefined) add("w = ?", f.w);
-    for (const c of ["a", "b"] as const) {
-      const x = f[c];
-      if (x !== undefined) add(Array.isArray(x) ? `${c} = any(?::text[])` : `${c} = ?`, x);
-    }
-    if (f.min !== undefined) add("n >= ?", Math.round(f.min));
-    if (f.max !== undefined) add("n <= ?", Math.round(f.max));
+    const { where, v } = match(k, f);
     v.push(f.limit ?? 500);
     const r = await q.unsafe(`select ${COLS} from fogaril.docs where ${where} order by n ${f.desc ? "desc" : "asc"}, id limit $${v.length}`, v);
     return r.map((x) => row<U>(x));
+  },
+  purge: async (k, f) => {
+    const { where, v } = match(k, f);
+    await q.unsafe(`delete from fogaril.docs where ${where}`, v);
   },
 });
 

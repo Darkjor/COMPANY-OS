@@ -166,7 +166,8 @@ img { display: block; }
 .medida b { text-align: right; font-weight: 650; }
 .desliza { display: grid; grid-template-columns: 44px 1fr 44px 92px; gap: 8px; align-items: center; }
 .desliza input[type=range] { width: 100%; }
-.desliza input[type=text], .campo { width: 100%; min-height: 44px; padding: 8px 12px; border: 1.5px solid var(--bruma3); border-radius: var(--escama); background: #fff; color: var(--tinta); font-weight: 600; user-select: text; -webkit-user-select: text; }
+/* nunca menos de 16 px: con letra más chica, el iPhone acerca toda la página al tocar un campo y ya no la suelta */
+.desliza input[type=text], .campo { width: 100%; min-height: 44px; font-size: 16px; padding: 8px 12px; border: 1.5px solid var(--bruma3); border-radius: var(--escama); background: #fff; color: var(--tinta); font-weight: 600; user-select: text; -webkit-user-select: text; }
 .desliza input[type=text] { text-align: center; font-variant-numeric: tabular-nums; padding: 8px 4px; }
 .campo::placeholder { color: #8d7d96; font-weight: 450; }
 input[type=range] { appearance: none; -webkit-appearance: none; height: 44px; background: none; margin: 0; cursor: pointer; }
@@ -231,6 +232,7 @@ button.renglon:hover { background: #fff; }
 .cuadro .dentro { padding: 20px; display: grid; gap: 14px; }
 .cuadro h2 { font: 700 31px/1.02 var(--titulo); }
 .cuadro .imagen { width: 100%; aspect-ratio: 4 / 3; background: #120d16 center 30%/cover; }
+.red.nueva { background: var(--azafran); color: var(--basalto); }
 .red { position: fixed; z-index: 55; bottom: calc(var(--abajo) + 104px); left: 50%; transform: translateX(-50%); background: #8d152d; color: #fff; font-weight: 600; padding: 8px 15px; border-radius: var(--escama); white-space: nowrap; }
 
 /* ---------- mapa ---------- */

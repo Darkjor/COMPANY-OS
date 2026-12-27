@@ -10,6 +10,8 @@ export interface Env {
   now?: () => number;
   /** Práctica en el navegador: una sola persona, sin cuentas. */
   local?: boolean;
+  /** Huella de las reglas. Va en cada respuesta, para que una pestaña vieja sepa que debe recargar. */
+  v?: string;
 }
 type Body = Record<string, unknown> & { op?: string; k?: string };
 interface Account { uid: string; name: string; w: string; salt?: string; pass?: string; rescue?: string; born: number }
@@ -81,6 +83,21 @@ function calm(id: string, max: number, per: number, now: number): boolean {
   } catch {
     return false;
   }
+}
+
+export interface Oops { m: string; at: string; v: string; ua: string; n: number; t0: number; t1: number }
+/** Algo tronó en el navegador de alguien: se anota qué, dónde y cuántas veces, sin saber a quién. Caben 300 fallas distintas, un mes. */
+async function oops(env: Env, b: Body, now: number): Promise<void> {
+  const m = line(b.m, 300);
+  const at = line(b.at, 600);
+  if (!m) return;
+  const id = (await sha(`${m}\n${at}`)).slice(0, 20);
+  await env.store.tx("fallos", async (t) => {
+    await t.purge("err", { w: "", max: now - 30 * 24 * 3_600_000 });
+    const had = await t.get<Oops>("err", id);
+    if (!had && (await t.find("err", { w: "", limit: 300 })).length >= 300) return;
+    await t.put<Oops>("err", { id, w: "", a: "", b: "", n: now, d: { m, at, v: line(b.v, 20), ua: line(b.ua, 200), n: (had?.d.n ?? 0) + 1, t0: had?.d.t0 ?? now, t1: now } });
+  });
 }
 
 /** `con` es «mundo.persona» de quien pasó el enlace: se llega a su mismo mundo mientras quede un lugar. */
@@ -157,6 +174,11 @@ export async function handle(env: Env, raw: unknown, ip = ""): Promise<object> {
     const b = raw as Body;
     const op = str(b.op);
     if (op === "ping") return { ok: true, now };
+    if (op === "fallo") {
+      limit(`ip:${ip}:fallo`, 10, 10 * 60_000, now);
+      await oops(env, b, now);
+      return { ok: true };
+    }
     if (op === "guest" || op === "login" || op === "rescue") {
       if (!env.local) limit(`ip:${ip}:${op}`, op === "guest" ? 60 : 20, 10 * 60_000, now);
       if (op === "guest") return await guest(env, now, str(b.con).slice(0, 60));
@@ -381,6 +403,6 @@ export const httpHandler = (env: Env) => {
     } catch {
       return new Response(JSON.stringify({ err: "Petición mal escrita." }), { status: 400, headers: head });
     }
-    return new Response(JSON.stringify(await handle(env, body, ip)), { headers: head });
+    return new Response(JSON.stringify({ ...(await handle(env, body, ip)), ...(env.v ? { v: env.v } : {}) }), { headers: head });
   };
 };

@@ -58,6 +58,8 @@ export class MapScene implements Scene {
   sites = new Map<string, SiteView>();
   private at = 0;
   private asked: { q: number; r: number; d: number; t: number } | null = null;
+  /** Lo último que contestó el servidor: dentro de ese círculo ya se sabe quién vive y quién manda. */
+  private seen: { q: number; r: number; d: number } | null = null;
   private busy = false;
   private fx = new Fx();
   private fitted = false;
@@ -80,10 +82,12 @@ export class MapScene implements Scene {
   }
   home(): void {
     if (!app.s) return;
+    this.fresh();
     const [x, y] = place(app.s.me.q, app.s.me.r);
     this.view.fly(x, y, Math.max(this.view.z, 0.56));
   }
   focus(q: number, r: number): void {
+    this.fresh();
     const [x, y] = place(q, r);
     this.view.fly(x, y, Math.max(this.view.z, 0.62));
   }
@@ -91,20 +95,26 @@ export class MapScene implements Scene {
   center(): [number, number] {
     return cellAt(this.view.x, this.view.y);
   }
-  /** Otra persona u otro mundo: se olvida lo que se veía. */
-  private fresh(wid: string): void {
+  /** Otra persona u otro mundo: se olvida lo que se veía. Va antes de mover la vista, porque al empezar la centra en la ciudad propia. */
+  private fresh(): void {
+    const wid = app.s ? app.s.world.id + app.s.me.uid : "";
     if (this.wid === wid) return;
     this.wid = wid;
     this.cities.clear();
     this.sites.clear();
     this.asked = null;
+    this.seen = null;
     this.fitted = false;
     this.size(this.view.W, this.view.H);
   }
   /** Apunta una ciudad que está más lejos de lo que ya se pidió. */
   put(c: CityView): void {
-    this.fresh(app.s!.world.id + app.s!.me.uid);
+    this.fresh();
     this.cities.set(key(c.q, c.r), c);
+  }
+  /** Ya se sabe si alguien vive o manda en esa celda. */
+  known(q: number, r: number): boolean {
+    return this.cities.has(key(q, r)) || (!!this.seen && dist(q, r, this.seen.q, this.seen.r) <= this.seen.d);
   }
   /** Vuelve a pedir lo que se ve. */
   stale(): void {
@@ -126,7 +136,7 @@ export class MapScene implements Scene {
       this.asked = { ...ask, t: now - 9000 };
       return;
     }
-    this.asked = ask;
+    this.asked = this.seen = ask;
     this.at = res.map.at;
     for (const m of [this.cities, this.sites]) for (const [k, x] of m) if (dist(q, r, x.q, x.r) <= ask.d) m.delete(k);
     for (const c of res.map.cities) this.cities.set(key(c.q, c.r), c);
@@ -223,7 +233,7 @@ export class MapScene implements Scene {
   frame(g: GL, t: number, dt: number): void {
     const st = app.s;
     if (!st) return;
-    this.fresh(st.world.id + st.me.uid);
+    this.fresh();
     void this.ask();
     this.fx.step(dt);
     const v = this.view;

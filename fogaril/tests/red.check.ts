@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
 /** Varias personas a la vez contra el servidor de verdad, por HTTP. Una de ellas juega con la interfaz completa. */
 import { spawn, type ChildProcess } from "node:child_process";
-import { request } from "node:http";
+import { request, type IncomingHttpHeaders } from "node:http";
+import { gunzipSync } from "node:zlib";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import type { CorRow, CorView, MapView, Msg, State } from "../src/core/net.ts";
+import { reglas } from "../tools/huellas.ts";
 
 vi.mock("../src/client/gl.ts", async () => await import("./lienzo.ts"));
 const PORT = 18_000 + (process.pid % 900);
@@ -135,6 +137,29 @@ test("tres personas comparten mundo, se ven, platican y se ayudan", async () => 
   expect(otra.s.city.dragon.name).toBe("Lumbre");
 }, 60_000);
 
+test("la respuesta viaja comprimida y dice con qué reglas juega el servidor", async () => {
+  const [h, raw] = await new Promise<[IncomingHttpHeaders, Buffer]>((ok, no) => {
+    const r = request({ host: "127.0.0.1", port: PORT, path: "/api", method: "POST", headers: { "accept-encoding": "gzip, br" } }, (x) => {
+      const l: Buffer[] = [];
+      x.on("data", (d: Buffer) => l.push(d)).on("end", () => ok([x.headers, Buffer.concat(l)]));
+    });
+    r.on("error", no);
+    r.end(JSON.stringify({ op: "guest" }));
+  });
+  expect(h["content-encoding"]).toBe("gzip");
+  const x = JSON.parse(gunzipSync(raw).toString()) as { v: string; state: State };
+  expect(x.v).toBe(reglas());
+  expect(x.state.city.b.fortaleza).toBe(1);
+  expect(raw.length * 2).toBeLessThan(JSON.stringify(x).length);
+});
+
+test("una pestaña abierta desde antes avisa que hay versión nueva", async () => {
+  const { app } = await import("../src/client/app.ts");
+  expect(boton("Salió una versión nueva")).toBeUndefined();
+  app.outdated("otra");
+  await espera(() => boton("Salió una versión nueva"), "el aviso de versión nueva");
+});
+
 test("cincuenta personas entran y juegan al mismo tiempo", async () => {
   const l = Array.from({ length: 50 }, () => new Vecina());
   const t: number[] = [];
@@ -144,10 +169,10 @@ test("cincuenta personas entran y juegan al mismo tiempo", async () => {
     t.push(performance.now() - a);
     return r;
   };
-  // el servidor frena más de 30 cuentas nuevas por dirección en diez minutos: es a propósito
+  // el servidor frena más de 60 cuentas nuevas por dirección en diez minutos: aquí todavía caben
   const entran = await Promise.all(l.map((v) => mide(v, "guest")));
   const ok = l.filter((_, i) => entran[i]!.k);
-  expect(ok.length).toBeGreaterThanOrEqual(20);
+  expect(ok.length).toBe(50);
   await Promise.all(ok.map(async (v) => {
     await mide(v, "cmd", { l: [{ t: "hatch", name: "Chispa" }, { t: "build", b: "granja" }, { t: "build", b: "aserradero" }] });
     await mide(v, "map", { q: v.s.me.q, r: v.s.me.r, d: 12 });

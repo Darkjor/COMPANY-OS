@@ -3,10 +3,26 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import type { Browser, Page } from "playwright";
 
-/** Dibuja sin tarjeta gráfica. */
-export const GL = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"];
+type Motor = "chromium" | "firefox" | "webkit";
+/**
+ * Con qué navegador se revisa. MOTOR=firefox o MOTOR=webkit (el de Safari) usan los de Playwright: npx playwright install firefox webkit.
+ * Con NAVEGADOR=<ruta>, un Firefox cualquiera que ya esté en la máquina; sin pantalla, se corre con xvfb-run delante.
+ */
+export const MOTOR = (process.env.MOTOR || "chromium") as Motor;
+/** Solo Chromium sabe hacerse pasar por teléfono: en los demás el tamaño es el mismo, pero se toca con el ratón. */
+export const phone = (touch: boolean): { hasTouch?: boolean; isMobile?: boolean } => (MOTOR === "chromium" ? { hasTouch: touch, isMobile: touch } : {});
+export const tap = (p: Page, touch: boolean, x: number, y: number): Promise<void> => (touch && MOTOR === "chromium" ? p.touchscreen.tap(x, y) : p.mouse.click(x, y));
 
-export function playwright(): { chromium: { launch(o: object): Promise<Browser> } } {
+export function launch(): Promise<Browser> {
+  const p = playwright()[MOTOR];
+  // sin tarjeta gráfica, que dibuje el procesador
+  if (MOTOR === "chromium") return p.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+  if (MOTOR === "webkit") return p.launch({});
+  const exe = process.env.NAVEGADOR;
+  return p.launch({ ...(exe ? { channel: "moz-firefox", executablePath: exe, headless: false } : {}), firefoxUserPrefs: { "webgl.force-enabled": true, "webgl.disabled": false } });
+}
+
+export function playwright(): Record<Motor, { launch(o: object): Promise<Browser> }> {
   for (const from of [fileURLToPath(new URL("../package.json", import.meta.url)), "/"]) {
     try {
       return createRequire(from)("playwright") as never;
@@ -14,7 +30,7 @@ export function playwright(): { chromium: { launch(o: object): Promise<Browser> 
       /* se prueba el siguiente lugar */
     }
   }
-  console.error("Falta Playwright en esta máquina. Instálalo fuera del juego: npm i -g playwright && npx playwright install chromium");
+  console.error(`Falta Playwright en esta máquina. Instálalo fuera del juego: npm i -g playwright && npx playwright install ${MOTOR}`);
   process.exit(2);
 }
 
@@ -31,6 +47,6 @@ export async function press(p: Page, touch: boolean, sel: string, text = ""): Pr
   }, [sel, text]);
   if (!r) return "no está";
   if (r.by) return r.by;
-  await (touch ? p.touchscreen.tap(r.x, r.y) : p.mouse.click(r.x, r.y));
+  await tap(p, touch, r.x, r.y);
   return "";
 }

@@ -7,11 +7,12 @@
  *   DATABASE_URL=… node tools/modera.ts perdona "Nombre"            vuelve a escribir y se olvidan sus reportes
  *   DATABASE_URL=… node tools/modera.ts renombra "Nombre" "Nuevo"   para un nombre ofensivo
  *   DATABASE_URL=… node tools/modera.ts borra "Nombre" --seguro     cierra sus sesiones y borra su cuenta y su ciudad
+ *   DATABASE_URL=… node tools/modera.ts fallos                      lo que ha tronado en el navegador de la gente (con «limpia» se vacía)
  *
  * Aunque nadie corra esto, la charla se cuida sola: un mensaje que señalan tres personas distintas se quita y su autor calla una hora.
  */
 import { fileURLToPath } from "node:url";
-import { rename } from "../src/server/api.ts";
+import { rename, type Oops } from "../src/server/api.ts";
 import { Game, type CityDoc, type Flag } from "../src/server/game.ts";
 import type { Store } from "../src/server/store.ts";
 
@@ -60,6 +61,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       const l = await reportados(store);
       if (!l.length) console.log("Nadie ha reportado nada en 30 días.");
       for (const x of l.slice(0, 100)) console.log(`${String(x.by.length).padStart(3)}  ${x.who} (${x.w})  ${day(x.at)}  «${x.text}»  — ${x.by.slice(0, 5).join(", ")}`);
+    } else if (what === "fallos") {
+      if (name === "limpia") await store.tx("fallos", (t) => t.purge("err", { w: "" }));
+      const l = (await store.look("fallos", (t) => t.find<Oops>("err", { w: "", limit: 300 }))).map((x) => x.d).sort((a, b) => b.n - a.n);
+      if (!l.length) console.log("Nada ha tronado en 30 días.");
+      for (const x of l) console.log(`${String(x.n).padStart(4)}  ${day(x.t1)}  ${x.m}\n      ${x.at || "sin lugar"}\n      ${x.ua} · reglas ${x.v || "?"}`);
     } else if (what === "quien") {
       const l = await reportados(store);
       await con(store, name, async (g, d) => {

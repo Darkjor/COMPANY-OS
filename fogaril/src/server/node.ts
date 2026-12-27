@@ -3,12 +3,26 @@ import { createReadStream, existsSync, readFileSync, renameSync, statSync, write
 import { createServer, type Server } from "node:http";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
+import { reglas } from "../../tools/huellas.ts";
 import { httpHandler } from "./api.ts";
 import { MemStore, type Store } from "./store.ts";
 
 const ROOT = fileURLToPath(new URL("../../dist/", import.meta.url));
 const PORT = Number(process.env.PORT ?? 8787);
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8", ".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json", ".ico": "image/x-icon", ".txt": "text/plain; charset=utf-8" };
+
+/** Lo que es texto viaja comprimido: el juego pesa la tercera parte. Cada archivo se comprime una sola vez. */
+const TEXT = /^(text\/|application\/(json|manifest)|image\/svg)/;
+const packed = new Map<string, Buffer>();
+function pack(f: string, tag: string): Buffer {
+  const had = packed.get(f + tag);
+  if (had) return had;
+  const z = gzipSync(readFileSync(f));
+  if (packed.size > 200) packed.clear();
+  packed.set(f + tag, z);
+  return z;
+}
 
 async function openStore(): Promise<Store> {
   const url = process.env.DATABASE_URL;
@@ -41,10 +55,11 @@ async function openStore(): Promise<Store> {
 
 /** Atiende el juego y su API sobre un almacén. */
 export function serve(store: Store, port: number, ready?: () => void): Server {
-  const api = httpHandler({ store });
+  const api = httpHandler({ store, v: reglas() });
   return createServer((req, res) => {
     void (async () => {
       const url = new URL(req.url ?? "/", "http://x");
+      const zip = /\bgzip\b/.test(String(req.headers["accept-encoding"] ?? ""));
       if (url.pathname === "/api") {
         const parts: Buffer[] = [];
         let size = 0;
@@ -55,15 +70,25 @@ export function serve(store: Store, port: number, ready?: () => void): Server {
         }
         const ip = String(process.env.TRUST_PROXY ? (req.headers["x-forwarded-for"] ?? "").toString().split(",")[0] : req.socket.remoteAddress ?? "");
         const r = await api(new Request(`http://x${url.pathname}`, { method: req.method ?? "GET", ...(req.method === "POST" ? { body: Buffer.concat(parts) } : {}) }), ip);
-        res.writeHead(r.status, Object.fromEntries(r.headers));
-        return void res.end(Buffer.from(await r.arrayBuffer()));
+        const out = Buffer.from(await r.arrayBuffer());
+        const small = zip && out.length > 1000;
+        res.writeHead(r.status, { ...Object.fromEntries(r.headers), ...(small ? { "content-encoding": "gzip" } : {}) });
+        return void res.end(small ? gzipSync(out, { level: 4 }) : out);
       }
       let f = normalize(join(ROOT, decodeURIComponent(url.pathname)));
       if (!f.startsWith(normalize(ROOT))) return void res.writeHead(403).end();
       if (!existsSync(f) || statSync(f).isDirectory()) f = join(ROOT, "index.html");
       if (!existsSync(f)) return void res.writeHead(404).end("Falta construir el juego: npm run build");
-      const hashed = /-[\w-]{8}\.\w+$/.test(f);
-      res.writeHead(200, { "content-type": TYPES[extname(f)] ?? "application/octet-stream", "cache-control": hashed ? "public, max-age=31536000, immutable" : "public, max-age=300", "x-content-type-options": "nosniff", "referrer-policy": "same-origin" });
+      // lo que lleva su huella en el nombre o en la dirección nunca cambia; lo demás se pregunta con su etiqueta
+      const hashed = /-[\w-]{8}\.\w+$/.test(f) || (url.pathname.startsWith("/arte/") && url.searchParams.has("v"));
+      const st = statSync(f);
+      const tag = `"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;
+      const type = TYPES[extname(f)] ?? "application/octet-stream";
+      const small = zip && TEXT.test(type);
+      const head = { "content-type": type, "cache-control": hashed ? "public, max-age=31536000, immutable" : "public, max-age=300", etag: tag, vary: "accept-encoding", "x-content-type-options": "nosniff", "referrer-policy": "same-origin" };
+      if (req.headers["if-none-match"] === tag) return void res.writeHead(304, head).end();
+      if (small) return void res.writeHead(200, { ...head, "content-encoding": "gzip" }).end(pack(f, tag));
+      res.writeHead(200, { ...head, "content-length": st.size });
       createReadStream(f).pipe(res);
     })().catch((e: unknown) => {
       console.error(e);

@@ -107,7 +107,7 @@ export function Squad({ a, dead, hurt }: { a: Army; dead?: Army | undefined; hur
 export const roleOf = (u: UnitId): string => ROLE_NAME[UNITS[u].role];
 
 /** Hoja: panel que sube desde abajo en el teléfono y vive a la derecha en pantallas anchas. */
-export function Sheet(p: { title: string; lvl?: string | undefined; art?: string | undefined; tabs?: (string | [string, number])[] | undefined; tab?: number; onTab?: (i: number) => void; foot?: ComponentChildren; short?: boolean; children?: ComponentChildren }) {
+export function Sheet(p: { title: string; lvl?: string | undefined; art?: string | undefined; tabs?: (string | [string, number])[] | undefined; tab?: number; onTab?: (i: number) => void; foot?: ComponentChildren; short?: boolean; /** Lo que está elegido en la lista: al cambiar, se trae a la vista. */ show?: string | undefined; children?: ComponentChildren }) {
   const el = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const n = el.current!;
@@ -137,6 +137,13 @@ export function Sheet(p: { title: string; lvl?: string | undefined; art?: string
   // al cambiar de panel, arriba otra vez
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => void body.current?.scrollTo(0, 0), [p.title, p.tab]);
+  useEffect(() => {
+    const b = body.current;
+    const x = p.show ? b?.querySelector(".elegido") : null;
+    if (!b || !x) return;
+    const [r, y] = [b.getBoundingClientRect(), x.getBoundingClientRect()];
+    if (y.top < r.top || y.bottom > r.bottom) b.scrollTo(0, b.scrollTop + y.top - r.top - 70);
+  }, [p.show, p.tab]);
   return (
     <section ref={el} class={`hoja ${p.short ? "corta" : ""}`} role="dialog" aria-label={p.title}>
       <header class={`cabeza ${p.art ? "con" : ""}`}>

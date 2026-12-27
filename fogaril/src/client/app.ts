@@ -6,11 +6,14 @@ import { GameError, type BuildingId, type City, type CityCmd, type CityEvent, ty
 
 type Reply = {
   err?: string; auth?: boolean; state?: State; k?: string; ev?: CityEvent[]; map?: MapView; ticket?: Ticket; report?: Report; win?: boolean; reports?: Report[];
-  chat?: Msg[]; rank?: RankRow[]; cors?: CorRow[]; cor?: CorView | null; msg?: string; helped?: number; code?: string; bye?: boolean; march?: string; cfg?: Ticket["cfg"]; orders?: Order[]; city?: CityView;
+  chat?: Msg[]; rank?: RankRow[]; cors?: CorRow[]; cor?: CorView | null; msg?: string; helped?: number; code?: string; bye?: boolean; march?: string; cfg?: Ticket["cfg"]; orders?: Order[]; city?: CityView; v?: string;
 };
 type Send = (b: Record<string, unknown>) => Promise<Reply>;
 
 const API = (import.meta.env.VITE_API as string | undefined) ?? "/api";
+/** Huella de las reglas con que se construyó esta página (tools/huellas.ts). */
+declare const __REGLAS__: string;
+const RULES = typeof __REGLAS__ === "string" ? __REGLAS__ : "";
 export const saved = {
   get(k: string): string {
     try {
@@ -35,7 +38,9 @@ const remote: Send = async (b) => {
   try {
     const r = await fetch(API, { method: "POST", body: JSON.stringify(b), signal: c.signal });
     if (!r.ok && r.status >= 500) throw new Error(String(r.status));
-    return (await r.json()) as Reply;
+    const x = (await r.json()) as Reply;
+    if (x.v && RULES && x.v !== RULES) app.outdated(x.v);
+    return x;
   } finally {
     clearTimeout(t);
   }
@@ -60,6 +65,8 @@ async function openLocal(): Promise<Send> {
   return async (b) => (await handle({ store, local: true }, b)) as Reply;
 }
 
+/** Sin tocar nada este rato, se da por hecho que nadie está mirando. */
+const IDLE = 90_000;
 export type Toast = { id: number; text: string; kind: "ok" | "bad" | "gold" };
 
 class App {
@@ -68,6 +75,9 @@ class App {
   /** La red no responde. */
   down = false;
   toasts: Toast[] = [];
+  /** El servidor ya juega con otras reglas: hay que recargar. Trae la huella nueva. */
+  old = "";
+  private told = new Set<string>();
   private send: Send = remote;
   private k = "";
   private off = 0;
@@ -75,6 +85,7 @@ class App {
   private queue: CityCmd[] = [];
   private sending: Promise<void> | null = null;
   private timer = 0;
+  private touched = Date.now();
   private tid = 0;
   onEvents: ((e: CityEvent[]) => void) | null = null;
   onAuth: (() => void) | null = null;
@@ -100,6 +111,26 @@ class App {
       this.toasts = this.toasts.filter((t) => t.id !== id);
       this.poke();
     }, kind === "bad" ? 4200 : 3200);
+  }
+
+  /** Salió una versión nueva mientras esta página estaba abierta. Si ya se recargó por ella y sigue distinta, no se insiste. */
+  outdated(v: string): void {
+    if (this.old || saved.get("version") === v) return;
+    this.old = v;
+    this.poke();
+  }
+  reload(): void {
+    saved.set("version", this.old);
+    location.reload();
+  }
+  /** Si algo truena aquí, el servidor se entera de qué y dónde, nunca de a quién. Como mucho tres cosas por visita. */
+  oops(e: unknown, text = ""): void {
+    const x = e as { message?: string; stack?: string } | null;
+    const m = String(x?.message ?? text ?? "").slice(0, 300);
+    if (!m || this.local || API === "local" || this.told.size >= 3 || this.told.has(m) || /ResizeObserver|Script error/.test(m)) return;
+    this.told.add(m);
+    const at = (x?.stack ?? "").split("\n").filter((l) => /:\d+:\d+/.test(l)).slice(0, 4).map((l) => l.trim().replace(/https?:\/\/[^/]+\//, "")).join(" | ");
+    void remote({ op: "fallo", m, at, v: RULES, ua: navigator.userAgent }).catch(() => undefined);
   }
 
   /** Hay servidor en línea. */
@@ -138,8 +169,13 @@ class App {
     }
     const p = saved.get("llave-practica");
     if (p) {
+      try {
+        this.send = await openLocal();
+      } catch {
+        // el trozo de la práctica no bajó: se queda guardada y se intenta en la siguiente visita
+        return false;
+      }
       this.local = true;
-      this.send = await openLocal();
       this.k = p;
       const r = await this.raw({ op: "sync" }).catch(() => null);
       if (r?.state) return this.start(r.state);
@@ -150,7 +186,11 @@ class App {
   }
   async guest(local: boolean): Promise<string> {
     this.local = local;
-    this.send = local ? await openLocal() : remote;
+    try {
+      this.send = local ? await openLocal() : remote;
+    } catch {
+      return "No se pudo abrir la práctica. Recarga la página.";
+    }
     try {
       const r = await this.send({ op: "guest", ...(local ? {} : { con: this.con }) });
       if (!r.k || !r.state) return r.err ?? "No se pudo crear la partida.";
@@ -334,12 +374,18 @@ class App {
     return this.s!.city;
   }
 
-  /** Próxima puesta al día: cuando algo llegue, o cada tanto. */
+  /** Alguien tocó la pantalla. Si llevaba rato quieta, se pone al día de inmediato. */
+  stir(): void {
+    const idle = Date.now() - this.touched > IDLE;
+    this.touched = Date.now();
+    if (idle) this.wake();
+  }
+  /** Próxima puesta al día: cuando algo llegue, o cada tanto. Con la pestaña abierta y nadie jugando se pregunta menos: ahorra batería y servidor. */
   private plan(): void {
     clearTimeout(this.timer);
     if (!this.s) return;
     const n = this.now();
-    let next = this.down ? 6000 : document.hidden ? 90_000 : this.local ? 20_000 : 15_000;
+    let next = this.down ? 6000 : document.hidden ? 180_000 : this.local ? 20_000 : Date.now() - this.touched > IDLE ? 45_000 : 15_000;
     for (const m of this.s.marches) if (m.t1 > n) next = Math.min(next, m.t1 - n + 350);
     for (const m of this.s.incoming) if (m.t1 > n) next = Math.min(next, m.t1 - n + 350);
     this.timer = window.setTimeout(() => void this.op("sync", {}, true), Math.max(400, next));
@@ -352,3 +398,4 @@ export const app = new App();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) app.wake();
 });
+for (const e of ["pointerdown", "keydown"]) addEventListener(e, () => app.stir(), true);
