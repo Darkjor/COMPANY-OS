@@ -89,6 +89,8 @@ vuelo); revelado «AgX - Punchy» con exposición 0.3; lumbre 0, 0.7, 1.8, 3.6 y
 | Hojas de animación | `sprites.py` | 8 cuadros × 3 vistas, cámara a 38°, medidas reales en metros |
 | Retratos de tropas | `retratos.py`, `pelo.py` | Mismas tres luces y mismo humo que los dragones |
 | Rostros de la historia | `rostros.py`, `gente.py`, `ropa.py` | Yesca y el ahogado, con cara humana realista |
+| Personajes para elegir | `guardas.py` | Ocho personas hechas como Yesca y con la luz de los dragones; cada una con su oficio en la ropa |
+| Llaves, velas, cofre y timón | `objetos.py` | Oro viejo, cera, madera mojada y percebes; mismas tres luces, sin fondo |
 | Portada e iconos | `portada.py`, `basalto.py` | Una sola toma en 3D: la Gran Dragona, el risco, el mar de Bruma y las torres |
 | Edificios | `kit.py`, `edificios.py`, `ciudad.py` | Tres tamaños por nivel; cámara a 42°; sol desde arriba a la izquierda |
 | Mapa | `mapa.py` | Riscos de basalto que salen de la Bruma |
@@ -99,7 +101,8 @@ vuelo); revelado «AgX - Punchy» con exposición 0.3; lumbre 0, 0.7, 1.8, 3.6 y
 - **Encuadre de busto.** De la cabeza al pecho, tres cuartos, casi a nivel y con aire arriba. En la ficha del juego la cara
   debe leerse a 150 px. Los números van en `BUSTO`, en `retratos.py`.
 - **Pelo de verdad.** Melena, pelambre, borrega y algas son hebras (`pelo.manto`), no bultos esculpidos. Van muy oscuras: el
-  contraluz las aclara solo. En mechones, con `junta` entre 0.4 y 0.6; más junto se vuelve una cuerda.
+  contraluz las aclara solo. En mechones, con `junta` entre 0.4 y 0.6; más junto se vuelve una cuerda. El pelo negro lleva
+  además `ior` bajo y una parte `mate`, o la luz de atrás lo vuelve gris.
 - **Tela que cuelga.** Pliegues de filo vivo que caen por su peso (`arruga`), orilla gastada y mugre abajo.
 - **Cara humana.** Cuerpo base de MakeHuman/MPFB (datos CC0), y encima arrugas esculpidas una por una (`Cara.surco`,
   `Cara.vejez`), venas, pecas, cejas y ojos húmedos. La mirada va hacia quien juega.
@@ -109,10 +112,21 @@ vuelo); revelado «AgX - Punchy» con exposición 0.3; lumbre 0, 0.7, 1.8, 3.6 y
 ```
 MPFB_DATA=…/mpfb2/src/mpfb/data PX=640 MUESTRAS=56 python rostros.py yesca salida.webp
 PX=640 MUESTRAS=44 python retratos.py carpeta minotauro sabueso
+MPFB_DATA=…/mpfb2/src/mpfb/data PX=640 MUESTRAS=56 python guardas.py carpeta cazadora
+MUESTRAS=200 python objetos.py carpeta llave cofre timon
 ```
 
 Los datos de cara y cuerpo no viven en este repo: son los de `mpfb2` (github.com/makehumancommunity/mpfb2), carpeta
 `src/mpfb/data`, publicados con licencia CC0.
+
+### Personajes y objetos
+
+- **Un personaje nuevo** se agrega al final de `CARAS`, en `src/core/caras.ts`, y nunca en medio: su lugar en la lista es el
+  número que ya está guardado en las cuentas. Son gente que trabaja, de edades, cuerpos y tonos distintos, y ninguno se ve más
+  fuerte que otro: escogerlos no da ventaja.
+- **Los objetos** tienen que leerse a 24 px: silueta clara, un solo brillo y nada de texto. Las velas se distinguen por su
+  altura y sus marcas, no por el color.
+- **El timón** gira, así que su luz es pareja alrededor del eje y su aro se monta sobre los gajos, que dibuja el juego.
 
 ### Portada
 
@@ -145,3 +159,5 @@ Reglas que comparten:
 Python 3.11 con `bpy==4.5.9`, `numpy`, `scipy`, `scikit-image` y `pillow`. Todo corre en procesador, sin tarjeta gráfica.
 Las piezas chicas (`rayos.py`: huevo y recursos; `muros.py`: muros de batalla) solo piden `numpy` y `pillow`.
 Con `HILOS=1` por proceso se pueden lanzar tantos a la vez como núcleos haya.
+Las tomas largas (portada y suelo de la ciudad) se pintan por franjas y cada una se guarda al terminar: si algo se corta, se
+sigue donde iba. `taller.tiras` las une sin que se note la costura.

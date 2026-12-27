@@ -12,6 +12,9 @@ const ROOT = fileURLToPath(new URL("../../dist/", import.meta.url));
 const PORT = Number(process.env.PORT ?? 8787);
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8", ".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json", ".ico": "image/x-icon", ".txt": "text/plain; charset=utf-8" };
 
+/** Los mismos encabezados de seguridad que pone Vercel: se escriben una sola vez, en vercel.json. */
+const SAFE = Object.fromEntries((JSON.parse(readFileSync(new URL("../../vercel.json", import.meta.url), "utf8")) as { headers: { source: string; headers: { key: string; value: string }[] }[] }).headers.find((x) => x.source === "/(.*)")!.headers.map((h) => [h.key.toLowerCase(), h.value]));
+
 /** Lo que es texto viaja comprimido: el juego pesa la tercera parte. Cada archivo se comprime una sola vez. */
 const TEXT = /^(text\/|application\/(json|manifest)|image\/svg)/;
 const packed = new Map<string, Buffer>();
@@ -85,7 +88,7 @@ export function serve(store: Store, port: number, ready?: () => void): Server {
       const tag = `"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;
       const type = TYPES[extname(f)] ?? "application/octet-stream";
       const small = zip && TEXT.test(type);
-      const head = { "content-type": type, "cache-control": hashed ? "public, max-age=31536000, immutable" : "public, max-age=300", etag: tag, vary: "accept-encoding", "x-content-type-options": "nosniff", "referrer-policy": "same-origin" };
+      const head = { "content-type": type, "cache-control": hashed ? "public, max-age=31536000, immutable" : "public, max-age=300", etag: tag, vary: "accept-encoding", ...SAFE };
       if (req.headers["if-none-match"] === tag) return void res.writeHead(304, head).end();
       if (small) return void res.writeHead(200, { ...head, "content-encoding": "gzip" }).end(pack(f, tag));
       res.writeHead(200, { ...head, "content-length": st.size });

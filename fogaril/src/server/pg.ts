@@ -1,12 +1,13 @@
 /** Almacén sobre Postgres. Un candado por mundo mantiene el orden aunque haya varios servidores. */
-import type { Find, Row, Store, Tx } from "./store.ts";
+import type { Find, Only, Row, Store, Tx } from "./store.ts";
 
+type Rec = Record<string, unknown>;
 interface Sql {
-  unsafe(q: string, v?: unknown[]): Promise<Record<string, unknown>[]>;
+  unsafe(q: string, v?: unknown[]): Promise<Rec[]>;
   begin<T>(fn: (t: Sql) => Promise<T>): Promise<T>;
   begin<T>(how: string, fn: (t: Sql) => Promise<T>): Promise<T>;
 }
-const row = <T>(x: Record<string, unknown>): Row<T> => ({ id: x.id as string, w: x.w as string, a: x.a as string, b: x.b as string, n: Number(x.n), d: (typeof x.d === "string" ? JSON.parse(x.d) : x.d) as T });
+const row = <T>(x: Rec): Row<T> => ({ id: x.id as string, w: x.w as string, a: x.a as string, b: x.b as string, n: Number(x.n), d: (typeof x.d === "string" ? JSON.parse(x.d) : x.d) as T });
 const COLS = "id, w, a, b, n, d";
 const PUT = "insert into fogaril.docs (k, id, w, a, b, n, d) values ($1, $2, $3, $4, $5, $6, $7::text::jsonb) on conflict (k, id) do update set w = excluded.w, a = excluded.a, b = excluded.b, n = excluded.n, d = excluded.d";
 const all = <T>(k: string, r: Row<T>): unknown[] => [k, r.id, r.w, r.a, r.b, Math.round(r.n), JSON.stringify(r.d)];
@@ -24,41 +25,82 @@ function match(k: string, f: Find): { where: string; v: unknown[] } {
     const x = f[c];
     if (x !== undefined) add(Array.isArray(x) ? `${c} = any(?::text[])` : `${c} = ?`, x);
   }
+  if (f.not !== undefined) add("a <> ?", f.not);
   if (f.min !== undefined) add("n >= ?", Math.round(f.min));
   if (f.max !== undefined) add("n <= ?", Math.round(f.max));
   return { where, v };
 }
 
 /** Lo que se trae de cada documento. Los nombres y caminos los pone el código, nunca quien pide; aun así se revisan. */
-function cols(p: Find["pick"]): string {
+function cols(p?: Only): string {
   if (!p) return COLS;
-  const l = Object.entries(p).map(([k, path]) => {
-    if (!/^\w+$/.test(k) || !/^[\w.]+$/.test(path)) throw new Error(`Camino mal escrito: ${path}`);
-    return `'${k}', d #> '{${path.replaceAll(".", ",")}}'`;
+  const l = Object.entries(p).map(([k, x]) => {
+    const [path, uid] = typeof x === "string" ? [x, "x"] : [x.in, x.uid];
+    if (!/^\w+$/.test(k) || !/^[\w.]+$/.test(path) || !/^\w+$/.test(uid)) throw new Error(`Camino mal escrito: ${path}`);
+    return `'${k}', ${typeof x === "string" ? `d #> '{${path.replaceAll(".", ",")}}'` : `jsonb_path_query_first(d, '$.${path}[*] ? (@.uid == "${uid}")')`}`;
   });
-  return `id, w, a, b, n, jsonb_strip_nulls(jsonb_build_object(${l.join(", ")})) as d`;
+  return `id, '' as w, '' as a, '' as b, n, jsonb_strip_nulls(jsonb_build_object(${l.join(", ")})) as d`;
 }
 
-/** Las consultas que se piden juntas (Promise.all) viajan juntas: con la base lejos, eso es lo que más tiempo ahorra. */
-const over = (q: Sql): Tx => ({
-  get: async <U>(k: string, id: string) => {
-    const r = await q.unsafe(`select ${COLS} from fogaril.docs where k = $1 and id = $2`, [k, id]);
-    return r[0] ? row<U>(r[0]) : null;
-  },
-  put: async (k, r) => void (await q.unsafe(PUT, all(k, r))),
-  del: async (k, id) => void (await q.unsafe("delete from fogaril.docs where k = $1 and id = $2", [k, id])),
-  claim: async (k, r) => (await q.unsafe(`${PUT} where fogaril.docs.a = excluded.a returning id`, all(k, r))).length > 0,
-  find: async <U>(k: string, f: Find) => {
-    const { where, v } = match(k, f);
-    v.push(f.limit ?? 500);
-    const r = await q.unsafe(`select ${cols(f.pick)} from fogaril.docs where ${where} order by n ${f.desc ? "desc" : "asc"}, id limit $${v.length}`, v);
-    return r.map((x) => row<U>(x));
-  },
-  purge: async (k, f) => {
-    const { where, v } = match(k, f);
-    await q.unsafe(`delete from fogaril.docs where ${where}`, v);
-  },
-});
+interface Wait { q: string; v: unknown[]; ok: (r: Rec[]) => void; no: (e: unknown) => void }
+/**
+ * Las lecturas que se piden juntas (Promise.all) salen en una sola consulta: un viaje en lugar de diez, y un encabezado en lugar de diez.
+ * Antes de escribir sale lo que ya se había pedido leer: así nadie lee lo que todavía no debía estar.
+ */
+function over(q: Sql): Tx {
+  let wait: Wait[] = [];
+  const go = (): void => {
+    const l = wait;
+    wait = [];
+    if (!l.length) return;
+    const v: unknown[] = [];
+    const parts = l.map((x, i) => {
+      const from = v.length;
+      v.push(...x.v);
+      return `(select ${i} as i, x.* from (${x.q.replace(/\$(\d+)/g, (_, n: string) => `$${Number(n) + from}`)}) x)`;
+    });
+    q.unsafe(parts.join(" union all "), v).then(
+      (r) => {
+        const out = l.map((): Rec[] => []);
+        for (const x of r) out[x.i as number]!.push(x);
+        l.forEach((x, i) => x.ok(out[i]!));
+      },
+      (e: unknown) => l.forEach((x) => x.no(e)),
+    );
+  };
+  const read = (s: string, v: unknown[]): Promise<Rec[]> => new Promise((ok, no) => {
+    if (!wait.length) queueMicrotask(go);
+    wait.push({ q: s, v, ok, no });
+  });
+  const write = (s: string, v: unknown[]): Promise<Rec[]> => {
+    go();
+    // la consulta no sale hasta que alguien la espera: se espera aquí mismo para que nada pedido después se le adelante
+    return q.unsafe(s, v).then((r) => r);
+  };
+  return {
+    get: async <U>(k: string, id: string, pick?: Only) => {
+      const r = await read(`select ${cols(pick)} from fogaril.docs where k = $1 and id = $2`, [k, id]);
+      return r[0] ? row<U>(r[0]) : null;
+    },
+    put: async (k, r) => void (await write(PUT, all(k, r))),
+    del: async (k, id) => void (await write("delete from fogaril.docs where k = $1 and id = $2", [k, id])),
+    claim: async (k, r) => (await write(`${PUT} where fogaril.docs.a = excluded.a returning id`, all(k, r))).length > 0,
+    find: async <U>(k: string, f: Find) => {
+      const { where, v } = match(k, f);
+      v.push(f.limit ?? 500);
+      const r = await read(`select ${cols(f.pick)} from fogaril.docs where ${where} order by n ${f.desc ? "desc" : "asc"}, id limit $${v.length}`, v);
+      return r.map((x) => row<U>(x));
+    },
+    count: async (k, f) => {
+      const { where, v } = match(k, f);
+      return Number((await read(`select '' as id, '' as w, '' as a, '' as b, count(*) as n, null::jsonb as d from fogaril.docs where ${where}`, v))[0]!.n);
+    },
+    purge: async (k, f) => {
+      const { where, v } = match(k, f);
+      await write(`delete from fogaril.docs where ${where}`, v);
+    },
+  };
+}
 
 export class PgStore implements Store {
   private sql: Sql;

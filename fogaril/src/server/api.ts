@@ -334,12 +334,12 @@ async function run(g: Game, d: CityDoc, op: string, b: Body, tok: string): Promi
     case "replay":
       return { noState: true, ...(await g.replay(d, str(b.id))) };
     case "chat":
-      return { noState: true, chat: await g.chat(d, b.ch === "c" ? "c" : "w") };
+      return { noState: true, chat: await g.chat(d, b.ch === "c" ? "c" : "w", num(b.since)) };
     case "say": {
       const x = soften(line(b.text, 220));
       if (!x) fail("Escribe algo primero.");
       await g.say(d, b.ch === "c" ? "c" : "w", x);
-      return { noState: true, chat: await g.chat(d, b.ch === "c" ? "c" : "w") };
+      return { noState: true, chat: await g.chat(d, b.ch === "c" ? "c" : "w", num(b.since)) };
     }
     case "flag":
       limit(`reporte:${d.uid}`, 20, 3_600_000, g.now);

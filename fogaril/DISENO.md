@@ -16,7 +16,7 @@ navegador de antes, el de entrar un rato, dejar obras andando y volver, con dos 
 
 | Cuánto tiempo | Qué se hace |
 |---|---|
-| Treinta segundos | Cobrar un encargo, poner una obra, mandar una marcha |
+| Treinta segundos | Cobrar un encargo, girar el timón, poner una obra, mandar una marcha |
 | Cinco minutos | Limpiar dos campamentos dirigiendo a la dragona, encender un fogaril, investigar |
 | Una noche | Resistir la Marea, pelear con Nácar junto a todo el mundo, defender una torre de la Cordada |
 | Varias semanas | Llegar a Gran Dragona, a la Marea 25 y al último encargo |
@@ -35,6 +35,9 @@ navegador de antes, el de entrar un rato, dejar obras andando y volver, con dos 
 - **Cordadas.** Alianzas de hasta 30: charla, ayuda en las obras, tropa prestada y torres que se cuidan entre varios.
 - **Nácar.** Un solo enemigo para todo el mundo, en el centro del mapa. Se le pega entre todos y el premio va según cuánto
   aportó cada quien.
+- **Personajes.** Ocho guardafuegos con su propio retrato. Cada quien escoge el suyo al empezar y lo cambia cuando quiera. Se
+  ve en la charla, la tabla, la Cordada y el mapa. No da ninguna ventaja.
+- **Timón, cofres y velas.** Lo que se cuenta abajo.
 
 ## La dragona
 
@@ -48,6 +51,36 @@ Gran Dragona (16). Al llegar a joven eliges su linaje:
 | Tormenta | Su aliento salta entre grupos y se recarga 30% más rápido |
 
 No puede ir sola a pelear: acompaña a un ejército. Si cae, descansa en el nido; no se muere.
+
+## El timón, los cofres y las velas
+
+El **timón** del barco de Yesca se gira gratis una vez al día. Los **cofres hundidos** se abren con llaves, que se ganan
+jugando: al terminar los tres pendientes del día, cada cinco Mareas, peleando con Nácar y a veces en el timón.
+
+| De dónde | Qué puede salir |
+|---|---|
+| Timón | Buena cosecha (25% más recursos, 8 h), viento a favor (marchas 30% más cortas, 4 h, nunca contra ciudades), filo (10% más de golpe, 4 h), temple (quien defiende aguanta 20% más, 8 h), tregua de 8 h, vela de una hora, llave o ascuas |
+| Cofre | Tres sorteos entre velas de 5 minutos a 8 horas, recursos y ascuas |
+
+Las **velas** quitan tiempo a una obra, un estudio, una tanda de tropa o la Enfermería. Tres reglas que no se rompen, y que
+cuida `tests/premios.check.ts`:
+
+1. De aquí nunca sale tropa.
+2. De un cofre solo sale tiempo y recursos. Lo que ayuda a pelear sale del timón, que se gira una vez al día.
+3. Las probabilidades se ven en pantalla y son las mismas tablas con que sortea el servidor.
+
+**Apurarse no es pegar más fuerte.** Con los premios de siempre el ritmo casi no cambia. Un jugador automático que abre 30
+cofres más cada día llega a la Fortaleza 12 el día 2 y no el 4. Su poder es 1.5 veces el normal el primer día y 1.2 el
+quinto, y para tomar una ciudad necesita más que eso (lo que sigue). `node tools/balance.ts 5 --llaves=30` lo repite.
+
+## Defender pesa más
+
+Quien ataca la ciudad de otra persona necesita entre 1.3 y 2.6 veces la tropa de quien defiende, según qué lleve cada lado.
+Sale de tres cosas: la muralla aguanta mucho más que antes, quien tira desde atrás de ella llega 30% más lejos y pelear en
+casa da más vida y más golpe, y más con cada nivel de muralla. No vale para la Marea ni para las torres del mapa.
+
+Un halcón antes de atacar sigue valiendo oro: con la tropa que le gana justo a la que hay adentro bastan entre 0.7 y 1.5
+veces, y contra una guarnición mezclada, 1.2. `tests/ventaja.check.ts` comprueba la ventaja peleando.
 
 ## Los arqueros
 
@@ -85,7 +118,10 @@ promesa, la prueba truena.
 - Nadie puede atacar a alguien con menos de 35% de su poder, ni pegarle más de tres veces en 24 horas a la misma persona.
 - Quien defiende pierde como mucho 60% de su tropa. El Almacén esconde una parte de los recursos.
 - La tropa se puede esconder antes de un ataque.
-- No hay nada que comprar.
+- Quien defiende su casa lleva ventaja, y los premios no la borran.
+- Hoy no hay nada que comprar. Si algún día se vende algo será tiempo o apariencia, con lo que trae a la vista: nunca tropa
+  ni nada que pegue más fuerte. Vender cofres al azar a menores está prohibido o limitado en varios países; antes de
+  hacerlo hay que revisarlo con alguien que sepa de leyes.
 
 ## La historia
 
@@ -104,7 +140,7 @@ quien juega, que ahora cuida el fuego.
 El final: Nácar no se apagó. Se llevó su luz al fondo, para quienes no supieron subir, y lleva cien inviernos alumbrándolos.
 Al encender bastantes torres se ve, de noche, un camino que baja.
 
-Se cuenta de a poco: en 51 encargos, en seis páginas del libro de Yesca que se abren jugando y en doce pedazos que aparecen al
+Se cuenta de a poco: en 54 encargos, en siete páginas del libro de Yesca que se abren jugando y en doce pedazos que aparecen al
 explorar ruinas. Quien no quiera leer puede jugar sin perderse nada.
 
 ## Lo que sigue

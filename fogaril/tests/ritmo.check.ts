@@ -36,10 +36,10 @@ async function pasa(ms: number, cada = 0): Promise<number> {
   return asked.filter((x) => x === "sync").length;
 }
 
-test("jugando se pregunta cuatro veces por minuto; con la pestaña olvidada, poco más de una", async () => {
+test("jugando se pregunta poco más de dos veces por minuto; con la pestaña olvidada, poco más de una", async () => {
   const playing = await pasa(10 * MIN, 5000);
-  expect(playing).toBeGreaterThanOrEqual(36);
-  expect(playing).toBeLessThanOrEqual(42);
+  expect(playing).toBeGreaterThanOrEqual(22);
+  expect(playing).toBeLessThanOrEqual(26);
   await pasa(3 * MIN);
   const idle = await pasa(10 * MIN);
   expect(idle).toBeGreaterThanOrEqual(12);

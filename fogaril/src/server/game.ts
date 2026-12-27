@@ -147,6 +147,10 @@ const share = (a: Army, k: number): Army => {
 interface Seen { name: string; face?: number; tag: string; cid: string; q: number; r: number; fort: number; shield: number; lvl: number; born?: boolean; line?: LineId | null; bot?: number }
 const SEE: Record<keyof Seen, string> = { name: "name", face: "face", tag: "tag", cid: "cid", q: "q", r: "r", fort: "c.b.fortaleza", shield: "c.shield", lvl: "c.dragon.lvl", born: "c.dragon.born", line: "c.dragon.line", bot: "bot" };
 
+/** Lo que se enseña de una guarnición y de un ejército que viene. */
+const POST = { uid: "uid", who: "who", at: "at", name: "name", army: "army" };
+const COMING = { uid: "uid", who: "who", st: "st", kind: "kind", from: "from", t0: "t0", t1: "t1", army: "army", dragon: "dragon" };
+
 export class Game {
   t: Tx;
   W: World;
@@ -1220,6 +1224,10 @@ export class Game {
     const r = id ? await this.t.get<Cordada>("cor", id) : null;
     return r && r.w === this.W.id ? r.d : null;
   }
+  /** De su Cordada, solo lo que se ve siempre: la lista completa de gente no viaja en cada puesta al día. */
+  private async brief(d: CityDoc): Promise<{ name: string; tag: string; asks: Ask[]; req: unknown[]; me?: Member } | null> {
+    return (d.cid ? await this.t.get<{ name: string; tag: string; asks: Ask[]; req: unknown[]; me?: Member }>("cor", d.cid, { name: "name", tag: "tag", asks: "asks", req: "req", me: { in: "mem", uid: d.uid } }) : null)?.d ?? null;
+  }
   private async saveCor(x: Cordada): Promise<void> {
     let n = 0;
     for (const m of x.mem) n += m.pow;
@@ -1417,10 +1425,11 @@ export class Game {
     const m: Msg = { id: rid(), t: this.now, uid: d.uid, name: d.name, face: caraOf(d.uid, d.face), tag: d.tag, text };
     await this.t.put<Msg>("cha", { id: m.id, w: this.W.id, a: chan, b: d.uid, n: this.now, d: m });
   }
-  async chat(d: CityDoc, ch: string): Promise<Msg[]> {
+  /** Lo último que se dijo. Con `since`, solo lo que llegó de ese instante en adelante. */
+  async chat(d: CityDoc, ch: string, since = 0): Promise<Msg[]> {
     const chan = ch === "c" ? d.cid : this.W.id;
     if (!chan) return [];
-    return (await this.t.find<Msg>("cha", { w: this.W.id, a: chan, desc: true, limit: 60 })).map((x) => x.d).filter((m) => !d.mute.includes(m.uid)).reverse();
+    return (await this.t.find<Msg>("cha", { w: this.W.id, a: chan, desc: true, limit: 60, ...(since > 0 && since <= this.now ? { min: since } : {}) })).map((x) => x.d).filter((m) => !d.mute.includes(m.uid)).reverse();
   }
   /**
    * Alguien reporta un mensaje. Se guarda lo que de verdad se dijo, no lo que diga quien reporta, y una sola vez por persona.
@@ -1458,14 +1467,15 @@ export class Game {
     await this.payBoss(d);
     const w = this.W.id;
     const here = key(d.q, d.r);
-    const [mine, near, sent, kept, T, x, news, lw, lc] = await Promise.all([
+    const [mine, near, sent, kept, T, x, news, unread, lw, lc] = await Promise.all([
       this.marches(d.uid),
-      this.t.find<MarchDoc>("mar", { w, b: here, limit: 30 }),
-      this.t.find<PostDoc>("pst", { w, a: d.uid, limit: 40 }),
-      this.t.find<PostDoc>("pst", { w, b: homes(d), limit: 120 }),
+      this.t.find<MarchDoc>("mar", { w, b: here, limit: 30, pick: COMING }),
+      this.t.find<PostDoc>("pst", { w, a: d.uid, limit: 40, pick: POST }),
+      this.t.find<PostDoc>("pst", { w, b: homes(d), not: d.uid, limit: 120, pick: POST }),
       this.ticket(d.uid),
-      this.cordada(d.cid),
-      this.t.find<Pick<Report, "k" | "title" | "text">>("rep", { w, a: d.uid, b: "n", desc: true, limit: 40, pick: { k: "k", title: "title", text: "text" } }),
+      this.brief(d),
+      this.t.find<Pick<Report, "k" | "title" | "text">>("rep", { w, a: d.uid, b: "n", desc: true, limit: 1, pick: { k: "k", title: "title", text: "text" } }),
+      this.t.count("rep", { w, a: d.uid, b: "n" }),
       this.t.find("cha", { w, a: w, desc: true, limit: 1, pick: {} }),
       d.cid ? this.t.find("cha", { w, a: d.cid, desc: true, limit: 1, pick: {} }) : [],
     ]);
@@ -1475,7 +1485,7 @@ export class Game {
       if (m.uid === d.uid || m.st !== "go" || (m.kind !== "ciudad" && m.kind !== "puesto") || d.c.b.atalaya < 1) continue;
       if (m.kind === "puesto") continue;
       const from = await this.city(m.uid);
-      inc.push({ id: m.id, who: m.who, face: caraOf(m.uid, from?.face), tag: from?.tag ?? "", from: m.from, t0: m.t0, t1: m.t1, size: d.c.b.atalaya >= 5 ? armyCount(m.army) : null, dragon: d.c.b.atalaya >= 3 && m.dragon });
+      inc.push({ id: x.id, who: m.who, face: caraOf(m.uid, from?.face), tag: from?.tag ?? "", from: m.from, t0: m.t0, t1: m.t1, size: d.c.b.atalaya >= 5 ? armyCount(m.army) : null, dragon: d.c.b.atalaya >= 3 && m.dragon });
     }
     const posts: Post[] = [];
     const seen = new Set<string>();
@@ -1485,6 +1495,7 @@ export class Game {
       posts.push({ id: x.id, uid: x.d.uid, who: x.d.who, at: x.d.at, name: x.d.name, army: x.d.army, mine: x.d.uid === d.uid });
     }
     const wait = mine.find((m) => m.st === "wait" && m.cfg);
+    const role = x?.me?.role ?? -1;
     if (d.cid && !x) {
       d.cid = d.tag = "";
       this.mark(d);
@@ -1499,8 +1510,8 @@ export class Game {
       posts,
       ticket: T ? this.showTicket(T) : wait ? { id: wait.id, k: "marcha", cfg: wait.cfg!, until: wait.t1, title: wait.name, ...(wait.begun === undefined ? {} : { begun: wait.begun }) } : null,
       boss: this.bossView(d),
-      cor: x ? { id: x.id, name: x.name, tag: x.tag, role: this.roleIn(x, d.uid), asks: x.asks.filter((a) => a.uid !== d.uid && a.t1 > now && !a.by.includes(d.uid) && a.by.length < 10).length, reqs: this.roleIn(x, d.uid) >= 1 ? x.req.length : 0 } : null,
-      unread: news.length,
+      cor: x ? { id: d.cid, name: x.name, tag: x.tag, role, asks: x.asks.filter((a) => a.uid !== d.uid && a.t1 > now && !a.by.includes(d.uid) && a.by.length < 10).length, reqs: role >= 1 ? x.req.length : 0 } : null,
+      unread,
       news: ((r) => (r ? { id: r.id, k: r.d.k, title: r.d.title, text: r.d.text ?? "" } : null))(news[0]),
       chat: { w: lw[0]?.n ?? 0, c: lc[0]?.n ?? 0 },
     };

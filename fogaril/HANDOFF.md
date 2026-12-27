@@ -5,11 +5,12 @@ Actualizado el 27 de diciembre de 2026.
 ## Qué hay
 
 - El juego completo de punta a punta: portada, despertar, ciudad con sus 13 edificios, mapa, marchas, batallas dirigidas, Marea, Nácar, Cordadas, charla, clasificación, informes con repetición, ajustes y cuentas.
-- Servidor en Node y como función (`api/index.js`), con memoria o Postgres.
+- Ocho personajes para elegir (`src/core/caras.ts`), el timón de premios, llaves, cofres y velas (`src/core/premios.ts`).
+- Servidor en Node y como función (`api/index.js`), con memoria o Postgres. Todo lo que cuenta se decide ahí, con su propio reloj; el navegador solo dibuja y pide.
 - Quién le gana a quién (`src/core/contras.ts`): sale en el Cuartel, en cada sitio del mapa, al armar un ejército y en el libro de Yesca. `tests/contras.check.ts` lo comprueba peleando: si cambias un número de una unidad y alguna promesa deja de cumplirse, la prueba truena.
-- El libro de Yesca (`src/core/libro.ts`, pantalla `src/client/ui/libro.tsx`): la historia por páginas que se abren jugando, las criaturas y la tropa.
+- El libro de Yesca (`src/core/libro.ts`, pantalla `src/client/ui/libro.tsx`): la historia en siete páginas que se abren jugando, las criaturas y la tropa.
 - Pruebas en verde con `npm run revisa`; las del servidor también corren sobre Postgres 16 con `DATABASE_URL`.
-- `npm run navegador` juega la primera sesión en Chromium de verdad (teléfono, teléfono acostado, tableta y computadora) hasta ganar la primera batalla, y recorre todas las hojas y el mapa. Truena si hay un error en consola, un botón tapado o fuera de la pantalla, o un texto cortado. Córrelo antes de publicar: las pruebas normales usan un lienzo de mentiras y no ven lo que se dibuja.
+- `npm run navegador` juega la primera sesión en Chromium de verdad (teléfono, teléfono acostado, tableta y computadora) hasta ganar la primera batalla, y recorre todas las hojas y el mapa. Truena si hay un error en consola, un botón tapado o fuera de la pantalla, o un texto cortado. Córrelo antes de publicar: las pruebas normales usan un lienzo de mentiras y no ven lo que se dibuja. Con `MOTOR=firefox` y `MOTOR=webkit` hace lo mismo en Firefox y en el motor de Safari.
 
 - `npm run carga` mete a cien personas simuladas (o las que pidas) a construir, pelear y charlar en el mismo servidor, y luego `tools/cuentas.ts` revisa que no falte ni sobre un soldado. Esa misma revisión corre después de cada prueba de `servidor.check.ts`. Con 200 personas a ritmo normal sobre Postgres, la mitad de las respuestas sale en 7 ms o menos; un mundo lleno aguantó 293 peticiones por segundo y en la vida real pide unas 13.
 
@@ -42,7 +43,19 @@ Actualizado el 27 de diciembre de 2026.
 - `node tools/campamentos.ts --revisa`: los números exactos de arqueros por nivel (50, 90, 160, 280, 480, 800, 1300, 2100, 3400, 5400, 8500 y 13000). Con uno menos no vuelve nadie, y ningún número menor gana.
 - `npm run balance`: cinco días de un jugador automático.
 
+- `tests/ventaja.check.ts`: defender una ciudad pesa más que atacarla, con cualquier Fortaleza de la 4 a la 12.
+- `node tools/balance.ts 5 --llaves=30`: qué tanto se adelanta quien abre 30 cofres más cada día.
+
 ## Cambios recientes
+
+- Personajes: se escoge al empezar y se cambia en Más → Tu personaje. Quien no escogió recibe uno fijo según su número. Un personaje nuevo va al final de `CARAS`, nunca en medio.
+- Timón, llaves, cofres y velas, con las probabilidades a la vista. El sorteo lo hace el servidor y repetir la petición no sortea otra vez. De ahí nunca sale tropa. No hay nada conectado para cobrar.
+- Defender pesa más: antes a quien atacaba le bastaba con la mitad de la tropa del otro y la muralla más bien le ayudaba. Ahora necesita entre 1.3 y 2.6 veces (`home`, `atHome` en `war.ts`; `HIGH` y `wallHpAt` en la batalla).
+- Se atacó el servidor como quien quiere hacer trampa (`tests/trampas.check.ts`): más de 2 300 peticiones torcidas, órdenes de batalla imposibles y seis personas en desorden. De ahí salió todo esto, ya corregido: se aceptaban linajes inventados, una marcha que tronaba tiraba el mundo entero, recargar la página dejaba repetir una batalla hasta ganarla, y se podían crear cuentas sin freno.
+- Una batalla dirigida se empieza una sola vez. Si se recarga la página, sigue donde iba; las órdenes no pueden llegar antes de lo que dura la pelea.
+- Ciudades dormidas, aviso de versión nueva, reporte de fallas del navegador y `GET /api` para vigilar: están en «Cuidarlo ya publicado», en el README.
+- La base trabaja la mitad: lo que se lee junto viaja en una sola consulta (`over` en `pg.ts`), `Find.pick` trae solo lo que se usa, la charla manda solo lo nuevo y con todo quieto se pregunta cada 25 s y no cada 15. Los números están en el README.
+- Encabezados de seguridad escritos una sola vez en `vercel.json`; `node.ts` los lee de ahí.
 
 - Jugar con amistades: «Invitar» da un enlace que lleva al mismo mundo y pone tu Cordada hasta arriba de la lista. En Buscar hay «Alguien», para ir a la ciudad de una persona por su nombre, y se llega igual desde la clasificación, la charla y la lista de la Cordada.
 - Quien presta tropa recibe su informe con quién cayó y la repetición; antes la pelea pasaba y nadie le avisaba. También se entera quien tiene un fogaril cuando quieren quitárselo, gane o pierda. El informe de quien defiende separa lo suyo de lo prestado, y en Ejército sale «Vinieron a ayudarte».

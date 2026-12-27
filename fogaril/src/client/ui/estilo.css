@@ -67,7 +67,7 @@ img { display: block; }
 .linea2 { position: fixed; top: calc(var(--arriba) + 80px); left: calc(var(--izq) + 8px); right: calc(var(--der) + 8px); display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; pointer-events: none; z-index: 19; }
 .linea2 > * { pointer-events: auto; }
 .encargo { display: flex; align-items: center; gap: 9px; max-width: 250px; padding: 5px 13px 5px 5px; text-align: left; background: rgb(27 21 32 / .8); border-radius: 6px 18px 6px 18px; box-shadow: inset 0 0 0 1px rgb(169 152 179 / .32), 0 3px 12px rgb(0 0 0 / .32); color: #fff; }
-.encargo .cara { width: 46px; height: 46px; border-radius: 4px 14px; background: #3a2e44 43% 11%/158%; flex: none; display: grid; place-items: center; }
+.encargo .cara { width: 46px; height: 46px; border-radius: 4px 14px; background: #3a2e44 45% 22%/148%; flex: none; display: grid; place-items: center; }
 .encargo b { display: block; font-weight: 650; font-size: 14px; line-height: 1.2; }
 .encargo small { color: #d5c6de; font-size: 12.5px; }
 .encargo.listo { background: linear-gradient(#f5c04f, #d38a13); color: #32210a; }

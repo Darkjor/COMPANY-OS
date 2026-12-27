@@ -146,6 +146,13 @@ function Edit({ v, save }: { v: CorView; save: (d: string, o: boolean) => void }
 
 /* ---------------------------------------------------------------------- charla */
 
+/** Lo que ya se tenía más lo que acaba de llegar, sin repetir. */
+function joined(old: Msg[] | null, add: Msg[]): Msg[] {
+  if (!old) return add;
+  const had = new Set(old.map((m) => m.id));
+  const more = add.filter((m) => !had.has(m.id));
+  return more.length ? [...old, ...more].slice(-90) : old;
+}
 export const Charla = () => <Sheet title="Charla del mundo"><Chat ch="w" /></Sheet>;
 function Chat({ ch }: { ch: "w" | "c" }) {
   const s = app.s!;
@@ -154,17 +161,27 @@ function Chat({ ch }: { ch: "w" | "c" }) {
   const [open, setOpen] = useState("");
   const box = useRef<HTMLDivElement>(null);
   const seen = useRef(false);
+  const last = l?.[l.length - 1];
+  const at = useRef(0);
+  at.current = last?.t ?? 0;
   useEffect(() => {
     let live = true;
-    const load = (): void => void app.op("chat", { ch }, true).then((r) => live && r.chat && set(r.chat));
-    load();
-    const t = setInterval(load, 5000);
+    let i = 0;
+    // de costumbre se pide solo lo nuevo; cada dos minutos, todo, por si algún mensaje se quitó
+    const load = (all: boolean): void => {
+      const since = all ? 0 : at.current;
+      void app.op("chat", { ch, since }, true).then((r) => live && r.chat && set((old) => joined(since ? old : null, r.chat!)));
+    };
+    load(true);
+    const t = setInterval(() => {
+      i++;
+      if (!app.idle() || i % 9 === 0) load(i % 24 === 0);
+    }, 5000);
     return () => {
       live = false;
       clearInterval(t);
     };
   }, [ch]);
-  const last = l?.[l.length - 1];
   useEffect(() => {
     const b = box.current?.closest(".cuerpo");
     if (!b || !last) return;
@@ -177,7 +194,7 @@ function Chat({ ch }: { ch: "w" | "c" }) {
     const t = text.trim();
     if (!t) return;
     setText("");
-    void app.op("say", { ch, text: t }).then((r) => (r.chat ? set(r.chat) : setText(t)));
+    void app.op("say", { ch, text: t, since: at.current }).then((r) => (r.chat ? set((old) => joined(old, r.chat!)) : setText(t)));
   };
   return (
     <div class="charla" ref={box}>

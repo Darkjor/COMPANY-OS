@@ -3,16 +3,22 @@
  * sobre Postgres. Cada documento tiene unas pocas columnas para buscar (w, a, b, n) y el resto va en JSON.
  */
 export interface Row<T = unknown> { id: string; w: string; a: string; b: string; n: number; d: T }
+/**
+ * Lo único que se trae de cada documento: nombre → camino, como «c.b.fortaleza», o el elemento de una lista que es de cierta persona.
+ * Lo que no se va a usar no viaja desde la base. La fila llega sin sus columnas w, a y b.
+ */
+export type Only = Record<string, string | { in: string; uid: string }>;
 export interface Find {
-  w?: string; a?: string | string[]; b?: string | string[]; min?: number; max?: number; desc?: boolean; limit?: number;
-  /** Trae solo esto de cada documento (nombre → camino, como «c.b.fortaleza»): lo que no se va a usar no viaja desde la base. */
-  pick?: Record<string, string>;
+  w?: string; a?: string | string[]; /** Todo menos lo que tenga esto en la columna a. */ not?: string; b?: string | string[]; min?: number; max?: number; desc?: boolean; limit?: number;
+  pick?: Only;
 }
 export interface Tx {
-  get<T>(k: string, id: string): Promise<Row<T> | null>;
+  get<T>(k: string, id: string, pick?: Only): Promise<Row<T> | null>;
   put<T>(k: string, r: Row<T>): Promise<void>;
   del(k: string, id: string): Promise<void>;
   find<T>(k: string, f: Find): Promise<Row<T>[]>;
+  /** Cuántos cumplen, sin traer ninguno. */
+  count(k: string, f: Omit<Find, "desc" | "limit" | "pick">): Promise<number>;
   /** Borra de un golpe todo lo que cumple, sin traerlo. */
   purge(k: string, f: Omit<Find, "desc" | "limit">): Promise<void>;
   /** Aparta un id que debe ser único en todos los mundos (los nombres). Falso si ya es de otra persona (columna a). */
@@ -26,7 +32,11 @@ export interface Store {
 }
 
 const copy = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
-const picked = (d: unknown, p: Record<string, string>): unknown => Object.fromEntries(Object.entries(p).map(([k, path]) => [k, path.split(".").reduce<unknown>((x, y) => (x as Record<string, unknown> | null | undefined)?.[y], d)]));
+const inside = (d: unknown, path: string): unknown => path.split(".").reduce<unknown>((x, y) => (x as Record<string, unknown> | null | undefined)?.[y], d);
+const picked = <T>(r: Row<T>, p: Only): Row<T> => ({
+  ...r, w: "", a: "", b: "",
+  d: Object.fromEntries(Object.entries(p).map(([k, x]) => [k, typeof x === "string" ? inside(r.d, x) : (inside(r.d, x.in) as { uid: string }[] | undefined)?.find((y) => y.uid === x.uid)])) as T,
+});
 
 export class MemStore implements Store {
   data = new Map<string, Map<string, Row>>();
@@ -52,11 +62,26 @@ export class MemStore implements Store {
         if (!m) this.data.set(k, (m = new Map()));
         return m;
       };
+      /** Lo guardado más lo que esta transacción ya escribió, sin copiarlo. */
+      const seek = (k: string, f: Find): Row[] => {
+        const all = new Map(kind(k));
+        for (const [key, r] of w) {
+          const i = key.indexOf("\n");
+          if (key.slice(0, i) !== k) continue;
+          if (r) all.set(r.id, r);
+          else all.delete(key.slice(i + 1));
+        }
+        const set = (x: string | string[] | undefined): Set<string> | null => (x === undefined ? null : new Set(Array.isArray(x) ? x : [x]));
+        const [as, bs] = [set(f.a), set(f.b)];
+        const out = [...all.values()].filter((r) => (f.w === undefined || r.w === f.w) && (!as || as.has(r.a)) && (f.not === undefined || r.a !== f.not) && (!bs || bs.has(r.b)) && (f.min === undefined || r.n >= f.min) && (f.max === undefined || r.n <= f.max));
+        out.sort((x, y) => (f.desc ? y.n - x.n : x.n - y.n) || (x.id < y.id ? -1 : 1));
+        return out.slice(0, f.limit ?? 500);
+      };
       const t: Tx = {
-        get: async <U>(k: string, id: string) => {
+        get: async <U>(k: string, id: string, pick?: Only) => {
           const o = w.get(`${k}\n${id}`);
           const r = o === undefined ? kind(k).get(id) : o;
-          return r ? (copy(r) as Row<U>) : null;
+          return r ? (copy(pick ? picked(r, pick) : r) as Row<U>) : null;
         },
         put: async (k, r) => void w.set(`${k}\n${r.id}`, copy(r) as Row),
         del: async (k, id) => void w.set(`${k}\n${id}`, null),
@@ -70,22 +95,12 @@ export class MemStore implements Store {
           return true;
         },
         find: async <U>(k: string, f: Find) => {
-          const all = new Map(kind(k));
-          for (const [key, r] of w) {
-            const i = key.indexOf("\n");
-            if (key.slice(0, i) !== k) continue;
-            if (r) all.set(r.id, r);
-            else all.delete(key.slice(i + 1));
-          }
-          const set = (x: string | string[] | undefined): Set<string> | null => (x === undefined ? null : new Set(Array.isArray(x) ? x : [x]));
-          const [as, bs] = [set(f.a), set(f.b)];
-          const out = [...all.values()].filter((r) => (f.w === undefined || r.w === f.w) && (!as || as.has(r.a)) && (!bs || bs.has(r.b)) && (f.min === undefined || r.n >= f.min) && (f.max === undefined || r.n <= f.max));
-          out.sort((x, y) => (f.desc ? y.n - x.n : x.n - y.n) || (x.id < y.id ? -1 : 1));
-          const l = out.slice(0, f.limit ?? 500);
-          return copy(f.pick ? l.map((r) => ({ ...r, d: picked(r.d, f.pick!) })) : l) as Row<U>[];
+          const l = seek(k, f);
+          return copy(f.pick ? l.map((r) => picked(r, f.pick!)) : l) as Row<U>[];
         },
+        count: async (k, f) => seek(k, { ...f, limit: Infinity }).length,
         purge: async (k, f) => {
-          for (const r of await t.find(k, { ...f, limit: Infinity })) w.set(`${k}\n${r.id}`, null);
+          for (const r of seek(k, { ...f, limit: Infinity })) w.set(`${k}\n${r.id}`, null);
         },
       };
       let v: T;

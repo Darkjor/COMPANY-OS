@@ -128,13 +128,13 @@ export class MapScene implements Scene {
     const d = Math.min(16, Math.ceil(Math.max(v.W / v.z / (Math.sqrt(3) * R), v.H / v.z / (1.5 * R * SQ)) / 2) + 2);
     const a = this.asked;
     const now = performance.now();
-    if (a && dist(a.q, a.r, q, r) + d <= a.d + 1 && now - a.t < 15_000) return;
+    if (a && dist(a.q, a.r, q, r) + d <= a.d + 1 && now - a.t < 40_000) return;
     this.busy = true;
     const ask = { q, r, d: Math.min(18, d + 3), t: now };
     const res = await app.op("map", { q, r, d: ask.d }, true);
     this.busy = false;
     if (!res.map) {
-      this.asked = { ...ask, t: now - 9000 };
+      this.asked = { ...ask, t: now - 34_000 };
       return;
     }
     this.asked = this.seen = ask;

@@ -375,6 +375,10 @@ class App {
     return this.s!.city;
   }
 
+  /** Nadie ha tocado nada en un rato, o la pestaña está detrás de otra. */
+  idle(): boolean {
+    return document.hidden || Date.now() - this.touched > IDLE;
+  }
   /** Alguien tocó la pantalla. Si llevaba rato quieta, se pone al día de inmediato. */
   stir(): void {
     const idle = Date.now() - this.touched > IDLE;
@@ -386,7 +390,7 @@ class App {
     clearTimeout(this.timer);
     if (!this.s) return;
     const n = this.now();
-    let next = this.down ? 6000 : document.hidden ? 180_000 : this.local ? 20_000 : Date.now() - this.touched > IDLE ? 45_000 : 15_000;
+    let next = this.down ? 6000 : document.hidden ? 180_000 : this.local ? 20_000 : this.idle() ? 45_000 : this.s.incoming.length || this.s.ticket ? 15_000 : 25_000;
     for (const m of this.s.marches) if (m.t1 > n) next = Math.min(next, m.t1 - n + 350);
     for (const m of this.s.incoming) if (m.t1 > n) next = Math.min(next, m.t1 - n + 350);
     this.timer = window.setTimeout(() => void this.op("sync", {}, true), Math.max(400, next));

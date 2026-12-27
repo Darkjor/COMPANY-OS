@@ -72,7 +72,7 @@ describe("órdenes torcidas", () => {
       for (const op of ["recall", "go", "fight", "replay", "corJoin", "corLeave", "corHelp", "cor", "flag"]) await go(op, { id: x, i: x, orders: x, on: x });
       for (const op of ["map", "spied", "quench"]) await go(op, { q: x, r: x, d: x });
       for (const op of ["spin", "chest", "face"]) await go(op, { i: x, n: x });
-      for (const op of ["home", "seek", "say", "mute", "corNew", "corEdit", "corAnswer", "corRole", "corAsk", "name", "chat"]) await go(op, { w: x, name: x, text: x, uid: x, on: x, tag: x, desc: x, open: x, b: x, ch: x, role: x, yes: x, form: x });
+      for (const op of ["home", "seek", "say", "mute", "corNew", "corEdit", "corAnswer", "corRole", "corAsk", "name", "chat"]) await go(op, { w: x, name: x, text: x, uid: x, on: x, tag: x, desc: x, open: x, b: x, ch: x, since: x, role: x, yes: x, form: x });
       await go("cmd", { l: x, i: x });
       await go(String(x), {});
     }

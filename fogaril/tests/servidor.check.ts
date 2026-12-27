@@ -7,7 +7,7 @@ import { siteAt, sitesIn, WORLD_MAX } from "../src/core/world.ts";
 import { handle, httpHandler, soften, rename, type Env } from "../src/server/api.ts";
 import type { CityDoc, World } from "../src/server/game.ts";
 import { cuentas } from "../tools/cuentas.ts";
-import { con, reportados } from "../tools/modera.ts";
+import { con, gente, reportados } from "../tools/modera.ts";
 import { call, dump, mesa, play, Player, type R } from "./mesa.ts";
 
 describe("entrar", () => {
@@ -431,6 +431,22 @@ describe("charla", () => {
     expect((await b.do("chat", { ch: "w" })).chat.length).toBe(0);
     expect(soften("eres un pendejo")).toBe("eres un p······");
   });
+  it("con la charla abierta solo viaja lo nuevo, y al decir algo se ve también lo que dijeron mientras", async () => {
+    const [a, b] = await Promise.all([new Player().join(), new Player().join()]);
+    type M = { t: number; text: string }[];
+    await a!.do("say", { ch: "w", text: "una" });
+    mesa.now += 5_000;
+    const had = (await a!.do("say", { ch: "w", text: "dos" })).chat as unknown as M;
+    expect(had.map((m) => m.text)).toEqual(["una", "dos"]);
+    mesa.now += 5_000;
+    expect(((await b!.do("say", { ch: "w", text: "tres", since: 0 })).chat as unknown as M).length).toBe(3);
+    mesa.now += 5_000;
+    const more = (since: unknown): Promise<string[]> => a!.do("chat", { ch: "w", since }).then((r) => r.chat.map((m) => m.text));
+    expect(await more(had.at(-1)!.t)).toEqual(["dos", "tres"]);
+    expect(((await a!.do("say", { ch: "w", text: "cuatro", since: had.at(-1)!.t })).chat as unknown as M).map((m) => m.text)).toEqual(["dos", "tres", "cuatro"]);
+    // una fecha sin sentido vale por ninguna
+    for (const x of [-5, 1e300, "ayer", null, mesa.now + HOUR]) expect((await more(x)).length).toBe(4);
+  });
   it("la tabla ordena por poder y no cuenta ciudades automáticas", async () => {
     const l = await Promise.all(Array.from({ length: 6 }, () => new Player().join()));
     await l[3]!.cheat((c) => (c.b.fortaleza = 9));
@@ -497,6 +513,48 @@ describe("cuidar el mundo", () => {
     await a!.do("sync");
     expect(a!.s.me.name).toBe("Vecino");
     await expect(con(mesa.store, "Rufián", async () => 0, mesa.now)).rejects.toThrow(/No hay nadie/);
+  });
+  it("quien cuida el juego ve cuánta gente llega, vuelve y avanza, sin nombres", async () => {
+    const [a, b, c] = await Promise.all(Array.from({ length: 3 }, () => new Player().join()));
+    await a!.do("protect", { pass: "secreto1" });
+    await a!.cheat((x) => (x.b.fortaleza = 4));
+    mesa.now += 26 * HOUR;
+    await a!.do("sync");
+    await new Player().join();
+    const g = await gente(mesa.store, mesa.now);
+    expect(g).toMatchObject({ cuentas: 4, conClave: 1, dormidas: 0, nuevas: { hoy: 1, semana: 4 }, vinieron: { hoy: 2, semana: 4, mes: 4 }, fortaleza: { 1: 3, 4: 1 } });
+    expect(g.vuelven[0]).toEqual({ dias: 1, de: 3, siguen: 1 });
+    expect(g.mundos).toHaveLength(1);
+    for (const p of [a!, b!, c!]) expect(JSON.stringify(g)).not.toContain(p.s.me.name);
+  });
+});
+
+describe("el almacén", () => {
+  const row = (id: string, a: string, n: number, d: object = {}): { id: string; w: string; a: string; b: string; n: number; d: object } => ({ id, w: "x", a, b: "b", n, d });
+  it("trae solo lo que se le pide, cuenta sin traer y deja fuera lo de alguien", async () => {
+    await mesa.store.tx("x", async (t) => {
+      await Promise.all([t.put("prb", row("1", "ana", 1, { hi: { lo: [7] }, mem: [{ uid: "u1", role: 1 }, { uid: "u2", role: 2 }], big: "x".repeat(99) })), t.put("prb", row("2", "beto", 2)), t.put("prb", row("3", "caro", 3))]);
+    });
+    await mesa.store.look("x", async (t) => {
+      const pick = { lo: "hi.lo", no: "hi.nada.nada", me: { in: "mem", uid: "u2" }, other: { in: "mem", uid: "u9" } };
+      const [one, none, n, rest, last] = await Promise.all([t.get("prb", "1", pick), t.get("prb", "9", pick), t.count("prb", { w: "x", not: "ana" }), t.find("prb", { w: "x", not: "beto", pick: {} }), t.find("prb", { w: "x", desc: true, limit: 1 })]);
+      expect(one!.d).toEqual({ lo: [7], me: { uid: "u2", role: 2 } });
+      expect(none).toBeNull();
+      expect(n).toBe(2);
+      expect(rest.map((x) => [x.id, x.n, x.d])).toEqual([["1", 1, {}], ["3", 3, {}]]);
+      expect(last).toEqual([row("3", "caro", 3)]);
+    });
+  });
+  it("lo que se pide junto respeta el orden: leer antes de escribir ve lo de antes, y al revés", async () => {
+    await mesa.store.tx("x", async (t) => {
+      await t.put("prb", row("1", "ana", 1));
+      const [old] = await Promise.all([t.get("prb", "1"), t.put("prb", row("1", "ana", 2))]);
+      expect(old!.n).toBe(1);
+      const [, now, all] = await Promise.all([t.put("prb", row("1", "ana", 3)), t.get("prb", "1"), t.find("prb", { w: "x" })]);
+      expect([now!.n, all.length]).toEqual([3, 1]);
+      const [n, , after] = await Promise.all([t.count("prb", { w: "x" }), t.purge("prb", { w: "x" }), t.count("prb", { w: "x" })]);
+      expect([n, after]).toEqual([1, 0]);
+    });
   });
 });
 
