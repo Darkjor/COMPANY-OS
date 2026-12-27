@@ -42,21 +42,23 @@ def pavesas(im, n=70, seed=1, color=(255, 138, 48), zona=(0, 0, 1, 1), tam=1.0):
     return 255 - (255 - im) * (1 - np.clip(capa, 0, 255) / 255)
 
 
-def compon(figura, salida, bruma=0.0, chispas=(60, 26), seed=0, brillo=0.10, **kw):
+def compon(figura, salida, bruma=0.0, chispas=(60, 26), seed=0, brillo=0.10, calidad=93, **kw):
     """Pone la figura (RGBA) sobre humo, con pavesas detrás y delante."""
     fig = Image.open(figura).convert("RGBA") if isinstance(figura, str) else figura
     w, h = fig.size
-    im = pavesas(humo(w, h, seed=seed, **kw), chispas[0], seed + 1)
+    col = np.array(kw.get("luz", (150, 62, 26)), F)
+    col = tuple(col / col.max() * 255 * 0.72 + 255 * 0.28)
+    im = pavesas(humo(w, h, seed=seed, **kw), chispas[0], seed + 1, col)
     f = np.asarray(fig, F)
     a = f[..., 3:] / 255
     im = im * (1 - a) + f[..., :3] * a
     if bruma:
         m = np.linspace(0, 1, h)[:, None, None] ** 3 * bruma
         im = im * (1 - m) + humo(w, h, seed=seed + 5, **kw) * m
-    im = pavesas(im, chispas[1], seed + 2, tam=1.5)
+    im = pavesas(im, chispas[1], seed + 2, col, tam=1.5)
     if brillo:
         g = Image.fromarray(np.clip((im - 150) * 1.6, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(w / 45))
         im = 255 - (255 - im) * (1 - np.asarray(g, F) / 255 * brillo * 3)
     yy, xx = np.mgrid[0:h, 0:w].astype(F)
     v = 1 - 0.34 * np.clip(((xx / w - 0.5) ** 2 + (yy / h - 0.5) ** 2) * 2.1, 0, 1)
-    Image.fromarray(np.clip(im * v[..., None], 0, 255).astype(np.uint8)).save(salida, quality=93)
+    Image.fromarray(np.clip(im * v[..., None], 0, 255).astype(np.uint8)).save(salida, quality=calidad)

@@ -26,8 +26,23 @@ def mueve_obj(o, V):
     o.data.update()
 
 
+FUEGO = dict(brasa=(1.0, 0.20, 0.025), basalto=(1.0, 0.13, 0.015), tormenta=(0.16, 0.36, 1.0), cria=(1.0, 0.28, 0.05), nacar=(0.06, 1.0, 0.66))
+
+
+def enciende(piel, at, nivel):
+    """Lumbre por dentro: se asoma entre las placas del pecho y las escamas del cuello."""
+    if nivel <= 0:
+        return at
+    a = piel.arc
+    zona = suave(a, 0.35, 0.9) * suave(a, 4.2, 2.4)
+    q = fbm(piel.P0, 1.4, 77, 3)
+    b = (1 - piel.bplaca) * piel.vent * zona * suave(q, -0.35, 0.25)
+    b = b + 0.55 * (1 - piel.placa) * (1 - piel.vent) * suave(piel.ang, 118, 62) * zona * suave(q, 0.0, 0.35)
+    return {**at, "Bri": (nivel * b).astype(F)}
+
+
 class Escena:
-    def __init__(s, lin="brasa", etapa=3, h_cab=0.009, h_tro=0.026, cache=None, fina=0.7, abre=13.0):
+    def __init__(s, lin="brasa", etapa=3, h_cab=0.009, h_tro=0.026, cache=None, fina=0.7, abre=13.0, lumbre=0.0, rota=0.0):
         pal = draco.PALETA[lin]
         s.etapa, E = etapa, D.ETAPAS[etapa]
         nin = lambda V: D.infantil(V, E["nino"])
@@ -43,14 +58,14 @@ class Escena:
             if f:
                 pickle.dump((cab, tro, de), open(f, "wb"))
         s.cab, s.tro = cab, tro
-        mp, mq, md, mm = m_piel(), m_queratina(), m_diente(), m_membrana()
+        mp, mq, md, mm = m_piel(brasa=FUEGO[lin]), m_queratina(), m_diente(), m_membrana()
         s.piezas = []
         # la cabeza termina bajo la piel del cuerpo y al revés: la unión queda entre escamas
-        V = nin(cab.V) - cab.N * (0.020 * suave(cab.arc, 0.52, 0.64))[:, None]
-        V, T, at, u = recorta(V, cab.T, draco.pinta(cab, pal), cab.arc < 0.66)
+        V = nin(cab.V) - cab.N * (0.055 * suave(cab.arc, 0.54, 0.655))[:, None]
+        V, T, at, u = recorta(V, cab.T, enciende(cab, draco.pinta(cab, pal), lumbre), cab.arc < 0.66)
         s.pon("cabeza", V, T, at, mp, cab, u)
-        V = tro.V - tro.N * (0.020 * suave(tro.arc, 0.60, 0.48))[:, None]
-        V, T, at, u = recorta(V, tro.T, draco.pinta(tro, pal), tro.arc > 0.46)
+        V = tro.V - tro.N * (0.055 * suave(tro.arc, 0.58, 0.465))[:, None]
+        V, T, at, u = recorta(V, tro.T, enciende(tro, draco.pinta(tro, pal), lumbre), tro.arc > 0.46)
         s.pon("tronco", V, T, at, mp, tro, u)
         for n, L, m in (("cuernos", draco.adornos(cab, pal, cuello=False, linaje=lin, esc=E["cuernos"], puas=E["puas"] / 1.25), mq), ("dientes", de, md), ("lengua", draco.lengua(cab), mp)):
             V, T, at = L.saca()
@@ -61,8 +76,8 @@ class Escena:
         s.ojos = []
         for sg in (1, -1):
             c = nin(draco.OJO[None] * [sg, 1, 1])[0]
-            s.ojos += ojo(c, draco.OJO_R * (1 + 0.36 * E["nino"]), draco.MIRA * [sg, 1, 1], [hexc(x) for x in pal["iris"]], "ojo%d" % sg, brillo=0.35, giro=-8 * sg)
-        s.ala = D.Ala(pal)
+            s.ojos += ojo(c, draco.OJO_R * (1 + 0.45 * E["nino"]), draco.MIRA * [sg, 1, 1], [hexc(x) for x in pal["iris"]], "ojo%d" % sg, brillo=0.35, giro=-8 * sg)
+        s.ala = D.Ala(pal, rota=rota)
         s.aw = float(np.interp(cKDTree(D.eje()[0]).query(D.HOMBRO)[1], np.arange(901), D.eje()[2]))
         s.mats = mp, mq, mm
         c = [np.array(hexc(x), F) for x in pal["cuerno"]]

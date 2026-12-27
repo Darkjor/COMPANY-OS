@@ -148,7 +148,7 @@ class Tronco(draco.Piel):
             Tq[:, 0] *= np.sign(V[:, 0])
             s.flujo0[m] = np.where((rs - rl > 0.1)[m][:, None], Tq[m], s.flujo0[m])
         s.pata = suave(rs - mejor, -0.22, 0.34)
-        s.pata = np.maximum(s.pata, suave(s.cad, 0.85, 1.25) * (mejor < 2.2)).astype(F)
+        s.pata = np.maximum(s.pata, suave(s.cad, 0.85, 1.25) * ((mejor < 2.2) | (rs > 1.7))).astype(F)
         dentro = suave(-np.sign(V[:, 0]) * s.N[:, 0], -0.1, 0.8)
         s.lomo_pata = (0.40 + 0.42 * suave(s.cad, 0.6, 2.6) - 0.36 * dentro * (1 - suave(s.cad, 1.8, 2.6))).astype(F)
         lat = 45 + 5 * noise(V, 3, 5)
@@ -181,7 +181,7 @@ class Tronco(draco.Piel):
 
     def siembra(s, escala):
         tor = suave(s.arc, 1.6, 3.2) * suave(s.arc, 6.6, 5.0)
-        r = 0.0215 + 0.006 * suave(s.ang, 90, 160) + 0.020 * tor + 0.008 * tor * suave(s.ang, 100, 150) + 0.010 * suave(s.arc, 5, 6) * suave(s.arc, 9.5, 6.0)
+        r = 0.0265 + 0.008 * suave(s.ang, 90, 160) + 0.016 * tor + 0.008 * tor * suave(s.ang, 100, 150) + 0.010 * suave(s.arc, 5, 6) * suave(s.arc, 9.5, 6.0)
         rp = np.interp(s.cad, [0, 1, 2, 3, 4], [0.040, 0.034, 0.026, 0.021, 0.019])
         s.r = ((r + (rp - r) * s.pata) * escala).astype(F)
         A = np.maximum(areas(s.V, s.T) * (1 - s.vent * 0.98), 1e-12)
@@ -221,10 +221,11 @@ def alinea(a, b):
 
 # Proporciones por etapa. largo y grueso: factores (cabeza, cuello, tronco, cola).
 ETAPAS = {
-    1: dict(largo=(1.62, 0.62, 0.80, 0.62), grueso=(1.62, 1.02, 0.92, 0.80), pata=0.80, ala=0.50, cuernos=0.30, puas=0.35, nino=1.0),
+    1: dict(largo=(1.66, 0.62, 0.78, 0.60), grueso=(1.66, 1.06, 0.94, 0.82), pata=0.80, ala=0.50, cuernos=0.30, puas=0.35, nino=1.0),
     2: dict(largo=(1.28, 0.92, 0.94, 0.90), grueso=(1.28, 0.92, 0.88, 0.84), pata=0.92, ala=0.84, cuernos=0.66, puas=0.80, nino=0.35),
     3: dict(largo=(1.13, 1.0, 1.0, 1.0), grueso=(1.13, 1.0, 1.0, 1.0), pata=1.0, ala=1.0, cuernos=1.0, puas=1.25, nino=0.0),
     4: dict(largo=(1.08, 1.12, 1.04, 1.10), grueso=(1.08, 1.12, 1.10, 1.12), pata=1.05, ala=1.12, cuernos=1.26, puas=1.65, nino=0.0),
+    5: dict(largo=(1.06, 1.30, 1.06, 1.25), grueso=(1.06, 1.05, 1.06, 1.05), pata=1.0, ala=1.20, cuernos=1.35, puas=1.8, nino=0.0),
 }
 
 
@@ -318,15 +319,16 @@ def infantil(V, e):
         return np.asarray(V, F)
     P = np.array(V, float)
     y = P[:, 1]
-    P[:, 1] = np.where(y < -0.42, -0.42 + (y + 0.42) * (1 - 0.40 * e), y)
+    P[:, 1] = np.where(y < -0.42, -0.42 + (y + 0.42) * (1 - 0.46 * e), y)
     k = suave(y, -0.35, -0.95)
+    nuca = suave(y, 0.30, -0.02)
     P[:, 0] *= 1 + 0.10 * e * k
-    P[:, 2] = np.where(P[:, 2] > 0.08, 0.08 + (P[:, 2] - 0.08) * (1 + 0.16 * e * (1 - k)), P[:, 2])
+    P[:, 2] = np.where(P[:, 2] > 0.08, 0.08 + (P[:, 2] - 0.08) * (1 + 0.20 * e * (1 - k) * nuca), P[:, 2])
     c = np.array(draco.OJO, float)
-    c[2] = 0.08 + (c[2] - 0.08) * (1 + 0.16 * e)
+    c[2] = 0.08 + (c[2] - 0.08) * (1 + 0.20 * e)
     for sg in (1, -1):
         w = P - c * [sg, 1, 1]
-        P = P + w * (0.46 * e * np.exp(-((np.linalg.norm(w, axis=1) / 0.115) ** 2)))[:, None]
+        P = P + w * (0.56 * e * np.exp(-((np.linalg.norm(w, axis=1) / 0.120) ** 2)))[:, None]
     return P.astype(F)
 
 
@@ -340,6 +342,26 @@ def erguida(giro=0.0, baja=0.0):
 def volando(sube=0.0, giro=0.0, onda=0.0, cola=0.0):
     """Cuello estirado al frente y cola suelta."""
     return [(0.0, 6 + sube, giro), (0.35, 0 + sube, giro * 0.9), (0.9, -10 + sube, giro * 0.6), (1.6, -20 + sube * 0.6, giro * 0.3), (2.4, -14, 0), (3.6, 0, 0), (5.0, 1 + onda, cola * 0.3), (7.0, -3 - onda, cola * 0.8), (9.0, 1 + onda * 1.4, cola), (11.6, 6 + onda * 2, cola * 0.7)]
+
+
+def echada(giro=0.0):
+    """Echada en el nido, cuello en alto y cola enroscada."""
+    g = giro
+    return [(0.0, 8, g), (0.30, -8, g * 0.92), (0.75, -46, g * 0.70), (1.25, -72, g * 0.40), (1.9, -58, g * 0.16), (2.6, -24, 0), (3.6, 3, 0), (4.8, 1, 8), (5.8, -5, 34), (7.0, -4, 78), (8.4, 0, 122), (9.8, 2, 158), (11.6, 3, 186)]
+
+
+PATAS_ECHADA = {
+    "d": [(0.34, 0.62, -0.72), (0.02, -0.99, -0.03), (0, -0.98, -0.12), (0.03, -0.98, -0.12)],
+    "t": [(0.55, -0.82, 0.02), (0.02, 0.78, -0.60), (0, -0.96, -0.24), (0.04, -0.98, -0.12)],
+}
+
+
+def aleteo(t):
+    """Un ciclo de vuelo, t de 0 a 1. Devuelve (alas, altura del cuerpo, onda de la cola)."""
+    w = 2 * np.pi * t
+    baja = np.sin(w)
+    q = alas_vuelo(10 + 34 * baja, -4 + 12 * np.sin(w - 0.7), -8 + 26 * np.sin(w - 1.15), 0.08 + 0.42 * np.clip(-np.cos(w - 0.35), 0, 1) ** 1.4, -10 - 22 * np.sin(w - 0.6), 6 - 9 * np.cos(w), 5)
+    return q, -0.22 * np.sin(w - 0.25), 2.2 * np.sin(w - 1.2)
 
 
 PATAS_VUELO = {
@@ -439,7 +461,7 @@ def alas_plegadas():
 class Ala:
     """Huesos y membranas. La textura se calcula una vez y cada postura solo mueve la rejilla."""
 
-    def __init__(s, pal, seed=4, na=64, nt=120, nu=300, nv=64):
+    def __init__(s, pal, seed=4, na=64, nt=120, nu=300, nv=64, rota=0.0):
         s.na, s.nt, s.nu, s.nv = na, nt, nu, nv
         c = {k: np.array(hexc(v), F) for k, v in pal.items() if isinstance(v, str)}
         # brazo: escamas sobre un cilindro recto
@@ -488,7 +510,14 @@ class Ala:
             bor = np.maximum(np.exp(-(np.minimum(a, 1 - a) / 0.045) ** 2), suave(t, 0.965, 1.0))
             C = tinte(C, c["lomo"], 0.75 * bor)
             C = C * (0.86 + 0.5 * fbm(P, 9, 41, 3))[:, None]
-            s.mem.append(dict(Col=np.clip(C, 0.002, 0.9).astype(F), Rug=(0.50 + 0.2 * fbm(P, 5, 51, 2)).astype(F), Hum=np.zeros(a.size, F), Bri=np.zeros(a.size, F), P0=P, Gro=np.clip(bor + 0.8 * ve + 0.45 * suave(t, 0.35, 0.0), 0, 1).astype(F)))
+            s.mem.append(dict(Col=np.clip(C, 0.002, 0.9).astype(F), Rug=(0.62 + 0.2 * fbm(P, 5, 51, 2)).astype(F), Hum=np.zeros(a.size, F), Bri=np.zeros(a.size, F), P0=P, Gro=np.clip(bor + 0.8 * ve + 0.45 * suave(t, 0.35, 0.0), 0, 1).astype(F)))
+        # agujeros de las alas viejas
+        s.vivo = [None] * 5
+        if rota:
+            for k in range(5):
+                a, t = s.a.ravel(), s.t.ravel()
+                P = np.column_stack([a * 2.4 + 11 * k, t * 4.2, np.zeros(a.size)]).astype(F)
+                s.vivo[k] = (fbm(P, 1.7, 91, 3) - 0.30 * (np.minimum(a, 1 - a) < 0.06)) < 0.30 - 0.24 * rota * suave(t, 0.25, 0.95)
         rg = np.random.default_rng(seed + 1)
         s.roto = [np.clip(rg.normal(size=na), 0, 9) for _ in range(5)]
         s.arru = [fbm(np.column_stack([s.a.ravel() * 9 + 3 * k, s.t.ravel() * 1.6, np.zeros(s.a.size)]).astype(F), 1.6, 61 + k, 3).reshape(na, nt) for k in range(5)]
@@ -545,7 +574,7 @@ class Ala:
             an = np.linalg.norm(Pb - Pa, axis=-1)
             f = 4 * a * (1 - a)
             P = P + n * (pose["comba"] * cb * f * np.clip(an, 0, 1.6) * 0.62 + 0.050 * s.arru[k] * f ** 0.5 * np.clip(an, 0, 1.2))[..., None]
-            mem.pon(P.reshape(-1, 3), Tm, **s.mem[k])
+            mem.pon(P.reshape(-1, 3), Tm if s.vivo[k] is None else Tm[s.vivo[k][Tm].all(1)], **s.mem[k])
         # membrana delantera, entre hombro, codo y muñeca
         A = spline(np.array([S + [0.05, -0.12, 0.02], S * 0.55 + W * 0.45 + [0, 0.10, -0.02], W]), 40)
         B = spline(np.array([S, c + [0, 0.05, 0.02], E, E * 0.5 + W * 0.5 + [0, 0.05, 0], W]), 60)

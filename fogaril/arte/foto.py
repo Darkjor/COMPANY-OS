@@ -172,7 +172,7 @@ def m_membrana(k=1.0, luz=0.36):
     col = N.attr("Col", "Color")
     g = N.ruido(p, 26 * k, 5, 0.6)
     c = N.mezcla(0.5, col, N.rampa(g, [(0.28, 0.32), (0.5, 0.5), (0.74, 0.70)]), "OVERLAY")
-    N.pon(Base_Color=c, Roughness=N.attr("Rug"), Normal=N.relieve(N.ruido(N.estira(p, (1, 0.3, 1)), 60 * k, 4), 0.35, 0.006), Specular_IOR_Level=0.40)
+    N.pon(Base_Color=c, Roughness=N.attr("Rug"), Normal=N.relieve(N.ruido(N.estira(p, (1, 0.3, 1)), 60 * k, 4), 0.35, 0.006), Specular_IOR_Level=0.22)
     t = N.n("BsdfTranslucent")
     N.l(N.mezcla(1.0, N.mezcla(0.0, c, c), (1.9, 1.5, 1.25), "MULTIPLY"), t.inputs["Color"])
     mx = N.n("MixShader")

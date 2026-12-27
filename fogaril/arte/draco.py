@@ -343,7 +343,7 @@ class Piel:
         tub = (s.azar[i] > 0.955) * (1 - s.ceja) * (s.labio < 0.3) * suave(s.dojo, 0.05, 0.08)
         s.tub = tub
         quilla = np.exp(-(s.v / 0.20) ** 2) * (0.25 + 0.75 * incl)
-        h = placa * (0.24 + 0.15 * (1 - q2 * 0.7) + 0.035 * s.azar2[i] + (0.10 + 0.30 * cue) * incl + (0.03 + 0.27 * cue * (0.35 + 0.65 * s.dors) + 0.14 * s.ceja) * quilla)
+        h = placa * (0.24 + 0.15 * (1 - q2 * 0.7) + 0.035 * s.azar2[i] + (0.10 + 0.17 * cue) * incl + (0.03 + 0.22 * cue * (0.15 + 0.85 * s.dors) + 0.14 * s.ceja) * quilla)
         h += tub * placa * 0.50 * np.maximum(1 - q2, 0)
         h = h * R * (1 - s.vent) * (1 - liso)
         # placas del vientre
@@ -354,10 +354,10 @@ class Piel:
         fase = np.interp(s.arc, a, f) + 0.30 * x * x + 0.045 * fbm(s.P0, 7, 11, 2)
         n = np.floor(fase)
         fr = fase - n
-        s.nplaca = n
-        borde = suave(fr, 0.0, 0.10) * suave(fr, 1.0, 0.965)
+        s.nplaca, s.frp = n, fr
+        borde = suave(fr, 0.0, 0.12) * suave(fr, 1.0, 0.88)
         s.bplaca = borde
-        hp = (0.0045 + 0.0135 * fr ** 1.6) * borde * (0.75 + 0.25 * np.sqrt(np.maximum(1 - (x * 0.92) ** 2, 0)))
+        hp = (0.0045 + 0.0105 * fr ** 1.6) * borde * (0.75 + 0.25 * np.sqrt(np.maximum(1 - (x * 0.92) ** 2, 0)))
         hp += 0.0012 * fbm(s.P0 * [9, 1, 1], 6, 21, 3) * borde
         h = h + hp * s.vent * (ancho / 0.06)
         # paladar con crestas
@@ -372,6 +372,8 @@ class Piel:
 PALETA = {
     "brasa": dict(lomo="#0f0909", flanco="#3c0f0c", vivo="#8f2410", vientre="#94683f", junta="#0c0303", cara="#260c0b", cuerno=("#17110f", "#3b2a22", "#b09a7c"), iris=("#ffb01c", "#d2560a", "#240701"), brasa=1.0),
     "basalto": dict(lomo="#121315", flanco="#2b2c30", vivo="#4c4a4a", vientre="#8a7250", junta="#0b0a0a", cara="#1f2023", cuerno=("#100f10", "#38322d", "#a08c6c"), iris=("#ffd24a", "#a8690f", "#1c0e02"), brasa=0.7),
+    "cria": dict(lomo="#17100e", flanco="#3d2a22", vivo="#80502f", vientre="#ad9068", junta="#0d0605", cara="#2c1c17", cuerno=("#1a1512", "#4a3a2e", "#b9a687"), iris=("#ffc23a", "#c8650f", "#240b02"), brasa=0.5),
+    "nacar": dict(lomo="#1c2a29", flanco="#4c615c", vivo="#7f9a90", vientre="#b9b7a2", junta="#081110", cara="#3f514d", cuerno=("#232a28", "#6d7468", "#d6d2bd"), iris=("#d8fff4", "#4fd6c0", "#05302c"), brasa=0.0),
     "tormenta": dict(lomo="#10131f", flanco="#27314a", vivo="#4b5b80", vientre="#9a93a8", junta="#0a0b14", cara="#1b2236", cuerno=("#14131c", "#3a3848", "#b8b0c0"), iris=("#d8e6ff", "#6b7fd0", "#0c1030"), brasa=0.0),
 }
 
@@ -426,7 +428,7 @@ def pinta(s, pal):
     C = C * (1 - 0.35 * suave(-s.pl, 0.0010, 0.006))[:, None]
     C = np.clip(C, 0.002, 0.9)
     rug = 0.40 + 0.24 * (1 - s.placa) + 0.05 * s.azar2[s.id] + 0.16 * fbm(P, 30, 91, 2)
-    rug = rug * (1 - s.vent) + (0.44 + 0.14 * fbm(P, 20, 95, 2)) * s.vent
+    rug = rug * (1 - s.vent) + (0.46 + 0.14 * fbm(P, 20, 95, 2) + 0.30 * suave(s.frp, 0.55, 0.90)) * s.vent
     hum = np.maximum.reduce([s.boca * (0.35 + 0.65 * suave(Y, -0.93, -0.80)), s.parp, s.nariz * 0.8, ojo * 0.12, s.labio * 0.10])
     rug = np.clip(rug * (1 - hum) + 0.20 * hum, 0.12, 0.9)
     return dict(Col=C.astype(F), Rug=rug.astype(F), Hum=hum.astype(F), Bri=np.zeros(n, F), P0=P.astype(F))
