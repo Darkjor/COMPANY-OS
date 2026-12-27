@@ -1,0 +1,314 @@
+/** Puerta única del servidor: recibe { op, k, ... }, comprueba quién es y ejecuta la orden dentro de una transacción. */
+import { cleanOrders } from "../core/battle.ts";
+import { applyCity } from "../core/city.ts";
+import { GameError, fail, type CityCmd, type CityEvent, type FormId } from "../core/types.ts";
+import { Game, newId, newWorld, type CityDoc, type World } from "./game.ts";
+import type { Store, Tx } from "./store.ts";
+
+export const WORLD_POP = 200;
+export interface Env {
+  store: Store;
+  now?: () => number;
+  /** Práctica en el navegador: una sola persona, sin cuentas. */
+  local?: boolean;
+}
+type Body = Record<string, unknown> & { op?: string; k?: string };
+interface Account { uid: string; name: string; w: string; salt?: string; pass?: string; rescue?: string; born: number }
+class AuthError extends Error {}
+
+const hex = (b: ArrayBuffer | Uint8Array): string => [...new Uint8Array(b as ArrayBuffer)].map((x) => x.toString(16).padStart(2, "0")).join("");
+const bytes = (n: number): Uint8Array<ArrayBuffer> => crypto.getRandomValues(new Uint8Array(n));
+const enc = new TextEncoder();
+const sha = async (s: string): Promise<string> => hex(await crypto.subtle.digest("SHA-256", enc.encode(s)));
+async function slow(pass: string, salt: string): Promise<string> {
+  const k = await crypto.subtle.importKey("raw", enc.encode(pass), "PBKDF2", false, ["deriveBits"]);
+  return hex(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode(salt), iterations: 150_000 }, k, 256));
+}
+const same = (a: string, b: string): boolean => {
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+};
+
+const str = (x: unknown): string => (typeof x === "string" ? x : "");
+const num = (x: unknown): number => (typeof x === "number" && Number.isFinite(x) ? x : 0);
+const line = (x: unknown, max: number): string => str(x).normalize("NFC").replace(/[\p{C}\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/gu, " ").replace(/\s+/g, " ").trim().slice(0, max);
+const RUDE = /\b(put[oa]s?|pendej[oa]s?|cabr[oó]n(?:es|as?)?|mierdas?|vergas?|culer[oa]s?|jot[oa]s?|maric[oó]n(?:es)?|zorras?|perras?|chinga\w*|coñ[oa]s?|gilipollas|nazis?|hitler|n[i1]gg\w+|fag\w*|fuck\w*|bitch\w*)\b/giu;
+export const soften = (s: string): string => s.replace(RUDE, (m) => m[0] + "·".repeat(Math.max(1, m.length - 1)));
+function goodName(x: unknown): string {
+  const n = line(x, 40).replace(/[^\p{L}\p{N} '’.-]/gu, "").trim();
+  if (n.length < 3 || n.length > 16) fail("El nombre lleva de 3 a 16 letras.");
+  if (RUDE.test(n)) {
+    RUDE.lastIndex = 0;
+    fail("Elige otro nombre.");
+  }
+  return n;
+}
+
+/* Freno por instancia: evita que una sola persona sature el servidor. */
+const buckets = new Map<string, { n: number; t: number }>();
+function limit(id: string, max: number, per: number, now: number): void {
+  const b = buckets.get(id);
+  if (!b || now - b.t > per) {
+    if (buckets.size > 20_000) buckets.clear();
+    buckets.set(id, { n: 1, t: now });
+    return;
+  }
+  if (++b.n > max) fail("Vas demasiado rápido. Espera un momento.");
+}
+
+async function pickWorld(t: Tx, now: number): Promise<string> {
+  const all = await t.find<World>("wld", { limit: 200 });
+  const free = all.filter((x) => x.d.pop < WORLD_POP).sort((a, b) => a.d.born - b.d.born)[0];
+  if (free) return free.id;
+  const id = `m${all.length + 1}`;
+  const W = newWorld(id, new DataView(bytes(4).buffer).getUint32(0) >>> 1, now);
+  await t.put<World>("wld", { id, w: "", a: "", b: "", n: 0, d: W });
+  return id;
+}
+async function giveToken(t: Tx, A: Account, now: number): Promise<string> {
+  const k = `${A.w}.${A.uid}.${hex(bytes(24))}`;
+  await t.put("tok", { id: await sha(k), w: "", a: A.uid, b: "", n: now, d: {} });
+  return k;
+}
+
+async function guest(env: Env, now: number): Promise<object> {
+  const w = await env.store.tx("cuentas", (t) => pickWorld(t, now));
+  const uid = newId();
+  return env.store.tx(`mundo:${w}`, async (t) => {
+    const g = await Game.open(t, w, now);
+    let name = "";
+    for (let i = 0; i < 20 && !name; i++) {
+      const n = `Guarda ${1000 + (new DataView(bytes(4).buffer).getUint32(0) % 90_000)}`;
+      if (!(await t.get("nam", n.toLowerCase()))) name = n;
+    }
+    const A: Account = { uid, name, w, born: now };
+    await t.put("nam", { id: name.toLowerCase(), w: "", a: uid, b: "", n: now, d: {} });
+    await t.put<Account>("acc", { id: uid, w: "", a: "", b: w, n: now, d: A });
+    const d = await g.found(uid, name, true);
+    if (env.local) for (let i = 0; i < 7; i++) await g.foundBot();
+    const k = await giveToken(t, A, now);
+    const state = await g.state(d);
+    await g.flush();
+    return { k, state };
+  });
+}
+async function login(env: Env, b: Body, now: number, byRescue: boolean): Promise<object> {
+  const n = line(b.name, 40).toLowerCase();
+  const bad = byRescue ? "Ese nombre y ese código no coinciden." : "Ese nombre y esa contraseña no coinciden.";
+  return env.store.tx(`cuenta:${n}`, async (t) => {
+    const N = await t.get("nam", n);
+    const A = N ? await t.get<Account>("acc", N.a) : null;
+    const want = byRescue ? A?.d.rescue : A?.d.pass;
+    const got = await slow(byRescue ? str(b.code).toUpperCase().replace(/[^A-Z0-9]/g, "") : str(b.pass), A?.d.salt ?? "nadie");
+    if (!A || !want || !same(want, got)) return fail(bad);
+    if (byRescue) {
+      if (str(b.pass).length < 6) fail("La contraseña necesita al menos 6 caracteres.");
+      A.d.pass = await slow(str(b.pass), A.d.salt!);
+      for (const x of await t.find("tok", { a: A.id, limit: 500 })) await t.del("tok", x.id);
+      await t.put("acc", A);
+    }
+    return { k: await giveToken(t, A.d, now) };
+  });
+}
+
+/** Atiende una petición. Nunca lanza: los errores del juego vuelven como { err }. */
+export async function handle(env: Env, raw: unknown, ip = ""): Promise<object> {
+  const now = (env.now ?? Date.now)();
+  try {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) fail("Petición vacía.");
+    const b = raw as Body;
+    const op = str(b.op);
+    if (op === "ping") return { ok: true, now };
+    if (op === "guest" || op === "login" || op === "rescue") {
+      if (!env.local) limit(`ip:${ip}:${op}`, op === "guest" ? 30 : 20, 10 * 60_000, now);
+      if (op === "guest") return await guest(env, now);
+      return await login(env, b, now, op === "rescue");
+    }
+    const k = str(b.k);
+    const [w = "", uid = ""] = k.split(".");
+    if (!/^m\d+$/.test(w) || !uid || k.length > 200) throw new AuthError();
+    limit(`u:${uid}`, 240, 60_000, now);
+    const id = await sha(k);
+    return await env.store.tx(`mundo:${w}`, async (t) => {
+      const T = await t.get("tok", id);
+      if (!T || T.a !== uid) throw new AuthError();
+      if (now - T.n > 6 * 3_600_000) await t.put("tok", { ...T, n: now });
+      const g = await Game.open(t, w, now);
+      await g.settle();
+      const d = await g.city(uid);
+      if (!d) throw new AuthError();
+      if (now - d.seen > 60_000) {
+        d.seen = now;
+        g.mark(d);
+      }
+      const out = await run(g, d, op, b, id);
+      if (!("bye" in out) && !("noState" in out)) (out as { state?: unknown }).state = await g.state(d);
+      delete (out as { noState?: unknown }).noState;
+      await g.flush();
+      return out;
+    });
+  } catch (e) {
+    if (e instanceof AuthError) return { err: "Tu sesión terminó. Vuelve a entrar.", auth: true };
+    if (e instanceof GameError) return { err: e.message };
+    console.error(e);
+    return { err: "Algo se rompió de nuestro lado. Inténtalo otra vez." };
+  }
+}
+
+async function run(g: Game, d: CityDoc, op: string, b: Body, tok: string): Promise<object> {
+  const form = str(b.form) as FormId;
+  switch (op) {
+    case "sync":
+      return {};
+    case "cmd": {
+      const l = (Array.isArray(b.l) ? b.l : [b.cmd]).slice(0, 12) as CityCmd[];
+      const ev: CityEvent[] = [];
+      let err = "";
+      for (const c of l) {
+        if (!c || typeof c !== "object") continue;
+        if (d.busy > g.now && (c.t === "dismiss" || c.t === "hide")) fail("Termina primero la batalla que tienes en curso.");
+        try {
+          ev.push(...applyCity(d.c, c, g.now));
+        } catch (e) {
+          if (!(e instanceof GameError)) throw e;
+          err = e.message;
+          break;
+        }
+      }
+      g.mark(d);
+      return err ? { ev, err } : { ev };
+    }
+    case "map":
+      return { noState: true, map: await g.map(Math.trunc(num(b.q)), Math.trunc(num(b.r)), Math.trunc(num(b.d)) || 12) };
+    case "send":
+      return { march: (await g.send(d, { kind: str(b.kind), q: num(b.q), r: num(b.r), army: (b.army ?? {}) as Record<string, number>, dragon: !!b.dragon, form, direct: !!b.direct, stay: !!b.stay })).id };
+    case "recall":
+      await g.recall(d, str(b.id));
+      return {};
+    case "quench":
+      await g.quench(d, Math.trunc(num(b.q)), Math.trunc(num(b.r)));
+      return {};
+    case "home":
+      return { ticket: await g.homeFight(d, b.w === "puerta" ? "puerta" : "marea", ["muro", "cuna", "abanico"].includes(form) ? form : "abanico", !!b.dragon) };
+    case "fight":
+      return await g.fight(d, str(b.id), Array.isArray(b.orders) ? cleanOrders(b.orders) : null);
+    case "reports":
+      return { reports: await g.reports(d) };
+    case "replay":
+      return { noState: true, ...(await g.replay(d, str(b.id))) };
+    case "chat":
+      return { noState: true, chat: await g.chat(d, b.ch === "c" ? "c" : "w") };
+    case "say": {
+      const x = soften(line(b.text, 220));
+      if (!x) fail("Escribe algo primero.");
+      await g.say(d, b.ch === "c" ? "c" : "w", x);
+      return { noState: true, chat: await g.chat(d, b.ch === "c" ? "c" : "w") };
+    }
+    case "flag":
+      await g.t.put("mod", { id: newId(), w: g.W.id, a: str(b.uid).slice(0, 40), b: d.uid, n: g.now, d: { text: line(b.text, 300) } });
+      return {};
+    case "mute": {
+      const x = str(b.uid).slice(0, 40);
+      if (x === d.uid) fail("No puedes silenciarte.");
+      d.mute = b.on ? [...new Set([...d.mute, x])].slice(-100) : d.mute.filter((y) => y !== x);
+      g.mark(d);
+      return {};
+    }
+    case "rank":
+      return { noState: true, rank: await g.rank(), cors: await g.corList() };
+    case "cors":
+      return { noState: true, cors: await g.corList() };
+    case "cor":
+      return { noState: true, cor: await g.corView(str(b.id) || d.cid, d) };
+    case "corNew": {
+      const name = soften(line(b.name, 24)).replace(/[^\p{L}\p{N} '’.-]/gu, "").trim();
+      await g.corNew(d, name, line(b.tag, 8).toUpperCase().replace(/[^\p{L}\p{N}]/gu, "").slice(0, 4));
+      return {};
+    }
+    case "corJoin":
+      return { msg: await g.corJoin(d, str(b.id)) };
+    case "corAnswer":
+      await g.corAnswer(d, str(b.uid), !!b.yes);
+      return {};
+    case "corLeave":
+      await g.corLeave(d, str(b.uid) || d.uid);
+      return {};
+    case "corRole":
+      await g.corRole(d, str(b.uid), num(b.role));
+      return {};
+    case "corEdit":
+      await g.corEdit(d, soften(line(b.desc, 160)), !!b.open);
+      return {};
+    case "corAsk":
+      await g.corAsk(d, Math.trunc(num(b.i)));
+      return {};
+    case "corHelp":
+      return { helped: await g.corHelp(d) };
+    case "name": {
+      const n = goodName(b.name);
+      const t = g.t;
+      if (n.toLowerCase() !== d.name.toLowerCase()) {
+        const had = await t.get("nam", n.toLowerCase());
+        if (had && had.a !== d.uid) fail("Ese nombre ya lo tiene alguien.");
+        await t.del("nam", d.name.toLowerCase());
+        await t.put("nam", { id: n.toLowerCase(), w: "", a: d.uid, b: "", n: g.now, d: {} });
+      }
+      const A = await t.get<Account>("acc", d.uid);
+      if (A) {
+        A.d.name = n;
+        await t.put("acc", A);
+      }
+      d.name = n;
+      g.mark(d);
+      await g.renamed(d);
+      return {};
+    }
+    case "protect": {
+      const p = str(b.pass);
+      if (p.length < 6 || p.length > 100) fail("La contraseña necesita al menos 6 caracteres.");
+      const A = (await g.t.get<Account>("acc", d.uid)) ?? fail("No encontramos tu cuenta.");
+      const ABC = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+      const code = [...bytes(12)].map((x) => ABC[x % ABC.length]).join("");
+      A.d.salt = hex(bytes(16));
+      A.d.pass = await slow(p, A.d.salt);
+      A.d.rescue = await slow(code, A.d.salt);
+      await g.t.put("acc", A);
+      d.safe = true;
+      g.mark(d);
+      return { code: code.replace(/(.{4})(?=.)/g, "$1-") };
+    }
+    case "logout":
+      await g.t.del("tok", tok);
+      return { bye: true };
+    case "erase": {
+      for (const x of await g.t.find("tok", { a: d.uid, limit: 500 })) await g.t.del("tok", x.id);
+      await g.t.del("nam", d.name.toLowerCase());
+      await g.t.del("acc", d.uid);
+      await g.wipe(d);
+      return { bye: true };
+    }
+    default:
+      return fail("Orden desconocida.");
+  }
+}
+
+/* --------------------------------------------------------------------- HTTP */
+
+const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "content-type", "Access-Control-Max-Age": "86400" };
+/** La misma API como manejador fetch: sirve en Node, en Deno y en funciones sin servidor. */
+export const httpHandler = (env: Env) => async (req: Request, ip = ""): Promise<Response> => {
+  const head = { ...CORS, "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+  if (req.method !== "POST") return new Response(JSON.stringify({ ok: true, juego: "Fogaril" }), { headers: head });
+  let body: unknown = null;
+  try {
+    const s = await req.text();
+    if (s.length > 64_000) return new Response(JSON.stringify({ err: "Petición demasiado grande." }), { status: 413, headers: head });
+    body = JSON.parse(s);
+  } catch {
+    return new Response(JSON.stringify({ err: "Petición mal escrita." }), { status: 400, headers: head });
+  }
+  return new Response(JSON.stringify(await handle(env, body, ip)), { headers: head });
+};

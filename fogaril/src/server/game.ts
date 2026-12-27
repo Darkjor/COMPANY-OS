@@ -1,0 +1,1130 @@
+/** Las reglas del mundo compartido: marchas, guerras, fogariles, Cordadas y Nácar. Todo pasa dentro de una transacción. */
+import { Battle, type BattleCfg, type Order, type Side } from "../core/battle.ts";
+import { advance, capOf, gainXp, know, litFull, newCity, power, restMs, roomMax, saveOf, store, takeLosses, vaultOf, workSecs } from "../core/city.ts";
+import { addArmy, armyCount, armyLoad, armyRoom, BUILDING_IDS, BUILDINGS, canPay, gain, HOUR, isTroop, KNOW, marchMax, MIN, pay, RES, stageOf, STAGES, TROOP_IDS, TROOPS, UNITS } from "../core/data.ts";
+import { dist, key } from "../core/hex.ts";
+import type { Ask, BossView, CityView, CorRow, CorView, Incoming, MapView, March, MarchKind, Member, Msg, Post, RankRow, Report, SiteView, State, Ticket } from "../core/net.ts";
+import { hash } from "../core/rng.ts";
+import { fail, type Army, type BuildingId, type City, type Cost, type FormId, type KnowId, type LineId, type TroopId, type UnitId } from "../core/types.ts";
+import { BOSS_SPARE, BOSS_TRIES, bossCfg, bossGift, canFly, carry, dragonSnap, garrisonCfg, gateCfg, loadOf, mySide, pvpCfg, respawn, ruinGift, siteCfg, siteLoot, siteXp, TIDE_REST, tideCfg, tideGift, tideXp } from "../core/war.ts";
+import { BOSS_MARCH, GAP, inReach, marchSecs, reachOf, scoutSecs, siteAt, spotOf, type Site } from "../core/world.ts";
+import type { Row, Tx } from "./store.ts";
+
+const DAY = 24 * HOUR;
+export const DIRECT_WAIT = 10 * MIN;
+const LIT_CALM = 2 * HOUR;
+const LOSER_CALM = 4 * HOUR;
+const BOSS_LONG = 3 * DAY;
+const BOSS_SLEEP = DAY;
+const BOSS_HP = 8_000;
+export const COR_MAX = 30;
+export const COR_COST: Cost = { com: 5000, mad: 5000 };
+
+export interface World {
+  id: string;
+  name: string;
+  seed: number;
+  born: number;
+  /** Siguiente lugar libre para una ciudad. */
+  next: number;
+  pop: number;
+  boss: { n: number; hp: number; max: number; t0: number; t1: number; dmg: Record<string, number> };
+  prev: { n: number; won: boolean; max: number; dmg: Record<string, number> } | null;
+  swept: number;
+}
+export interface CityDoc {
+  uid: string;
+  name: string;
+  q: number;
+  r: number;
+  c: City;
+  cid: string;
+  tag: string;
+  /** Ciudad automática: nadie la juega. Guarda el día de su última crecida. */
+  bot?: number;
+  busy: number;
+  hits: Record<string, number[]>;
+  seen: number;
+  mute: string[];
+  safe: boolean;
+}
+interface MarchDoc extends March { side?: Side; cfg?: BattleCfg; rm: number; stay?: boolean }
+interface SiteDoc { q: number; r: number; down: number; busy: number; own: string; ownName: string; ownTag: string; ownCid: string; calm: number }
+interface PostDoc { uid: string; who: string; at: [number, number]; name: string; army: Army; side: Side; host: string }
+interface TicketDoc { id: string; uid: string; k: "puerta" | "marea"; cfg: BattleCfg; army: Army; n: number; dragon: boolean; until: number }
+export interface Cordada { id: string; name: string; tag: string; desc: string; open: boolean; mem: Member[]; req: { uid: string; name: string; pow: number }[]; asks: Ask[] }
+
+const rid = (): string => {
+  const a = new Uint8Array(12);
+  crypto.getRandomValues(a);
+  return [...a].map((x) => x.toString(36).padStart(2, "0")).join("").slice(0, 18);
+};
+export const newId = rid;
+const plus = (a: Army, b: Army, f = 1): Army => addArmy({ ...a }, b, f);
+const regionOf = (q: number, r: number): string => `${Math.round(q / GAP)},${Math.round(r / GAP)}`;
+const share = (a: Army, k: number): Army => {
+  const out: Army = {};
+  for (const u in a) {
+    const n = Math.floor((a[u as UnitId] ?? 0) * k);
+    if (n > 0) out[u as UnitId] = n;
+  }
+  return out;
+};
+
+export class Game {
+  t: Tx;
+  W: World;
+  now: number;
+  private cities = new Map<string, CityDoc>();
+  private dirty = new Set<string>();
+  private worldDirty = false;
+
+  constructor(t: Tx, W: World, now: number) {
+    this.t = t;
+    this.W = W;
+    this.now = now;
+  }
+  static async open(t: Tx, w: string, now: number): Promise<Game> {
+    const r = await t.get<World>("wld", w);
+    if (!r) fail("Ese mundo ya no existe.");
+    return new Game(t, r!.d, now);
+  }
+
+  /* ------------------------------------------------------------------ ciudades */
+
+  async city(uid: string): Promise<CityDoc | null> {
+    const had = this.cities.get(uid);
+    if (had) return had;
+    const r = await this.t.get<CityDoc>("cty", uid);
+    if (!r || r.w !== this.W.id) return null;
+    return this.keep(r.d);
+  }
+  async cityAt(q: number, r: number): Promise<CityDoc | null> {
+    for (const c of this.cities.values()) if (c.q === q && c.r === r) return c;
+    const l = await this.t.find<CityDoc>("cty", { w: this.W.id, a: key(q, r), limit: 1 });
+    return l[0] ? this.keep(l[0].d) : null;
+  }
+  private keep(d: CityDoc): CityDoc {
+    this.cities.set(d.uid, d);
+    if (d.bot !== undefined) this.grow(d);
+    return d;
+  }
+  mark(d: CityDoc): void {
+    this.cities.set(d.uid, d);
+    this.dirty.add(d.uid);
+  }
+  async flush(): Promise<void> {
+    for (const uid of this.dirty) {
+      const d = this.cities.get(uid)!;
+      await this.t.put<CityDoc>("cty", { id: uid, w: this.W.id, a: key(d.q, d.r), b: d.cid, n: power(d.c), d });
+    }
+    this.dirty.clear();
+    if (this.worldDirty) await this.t.put<World>("wld", { id: this.W.id, w: "", a: "", b: "", n: this.W.pop, d: this.W });
+    this.worldDirty = false;
+  }
+
+  /** Funda la ciudad de alguien que llega. Cada cuatro lugares, uno es de una ciudad automática. */
+  async found(uid: string, name: string, bots: boolean): Promise<CityDoc> {
+    const W = this.W;
+    this.worldDirty = true;
+    while (bots && W.next % 4 === 3) await this.foundBot();
+    const s = spotOf(W.next) ?? fail("Este mundo está lleno.");
+    W.next++;
+    W.pop++;
+    const d: CityDoc = { uid, name, q: s.q, r: s.r, c: newCity(this.now), cid: "", tag: "", busy: 0, hits: {}, seen: this.now, mute: [], safe: false };
+    this.mark(d);
+    return d;
+  }
+  async foundBot(): Promise<void> {
+    const W = this.W;
+    const s = spotOf(W.next);
+    if (!s) return;
+    const names = ["Torre Cernícalo", "Casa Brea", "Los Quejigos", "Villa Salmuera", "El Portazgo", "Peñas Rubias", "La Atalayuela", "Hoz Vieja", "Casa Ventisca", "El Tejo", "Rocaverde", "Los Menhires"];
+    const h = hash(W.seed, s.q, s.r, 501);
+    const d: CityDoc = { uid: `bot-${W.id}-${W.next}`, name: names[h % names.length]!, q: s.q, r: s.r, c: newCity(this.now), cid: "", tag: "", bot: -1, busy: 0, hits: {}, seen: this.now, mute: [], safe: false };
+    W.next++;
+    d.c.shield = 0;
+    this.grow(d);
+    this.mark(d);
+  }
+  /** Las ciudades automáticas crecen con los días del mundo. */
+  private grow(d: CityDoc): void {
+    const day = Math.floor((this.now - this.W.born) / DAY);
+    if (d.bot === day) return;
+    const h = hash(this.W.seed, d.q, d.r, 77);
+    const f = Math.min(13, Math.max(2, Math.round(3 + (h % 3) + day * 0.85)));
+    d.bot = day;
+    const c = d.c;
+    for (const b of BUILDING_IDS) c.b[b] = Math.max(BUILDINGS[b].fort <= f ? 1 : 0, f - (hash(h, b.length, b.charCodeAt(0)) % 3));
+    c.b.fortaleza = f;
+    c.b.muralla = f >= 4 ? f - 3 : 0;
+    const n = Math.round(roomMax(c) * 0.42);
+    c.troops = { arquero: Math.round(n * 0.6), recluta: Math.round(n * 0.4) };
+    if (f >= 6) c.troops.alabardero = Math.round(n * 0.12);
+    c.dragon = { ...c.dragon, born: true, lvl: Math.min(18, Math.max(1, Math.round(f * 1.1))), line: f >= 5 ? (["brasa", "basalto", "tormenta"] as LineId[])[h % 3]! : null, hp: 1, name: "Vesta" };
+    for (const r of RES) c.bag[r] = Math.max(c.bag[r], Math.round(vaultOf(c) * 1.4));
+    c.t = this.now;
+    this.dirty.add(d.uid);
+  }
+
+  /* --------------------------------------------------------------------- sitios */
+
+  private sid = (q: number, r: number): string => `${this.W.id}:${key(q, r)}`;
+  async site(q: number, r: number): Promise<SiteDoc> {
+    const x = await this.t.get<SiteDoc>("sit", this.sid(q, r));
+    return x?.d ?? { q, r, down: 0, busy: 0, own: "", ownName: "", ownTag: "", ownCid: "", calm: 0 };
+  }
+  private async saveSite(s: SiteDoc): Promise<void> {
+    await this.t.put<SiteDoc>("sit", { id: this.sid(s.q, s.r), w: this.W.id, a: regionOf(s.q, s.r), b: s.own, n: Math.max(s.down, s.calm, s.busy, s.own ? 9e14 : 0), d: s });
+  }
+  async map(q: number, r: number, d: number): Promise<MapView> {
+    const near = Math.min(20, Math.max(6, d));
+    const regs: string[] = [];
+    const spots: string[] = [];
+    const ci = Math.round(q / GAP);
+    const cj = Math.round(r / GAP);
+    const k = Math.ceil(near / GAP) + 1;
+    for (let i = ci - k; i <= ci + k; i++) {
+      for (let j = cj - k; j <= cj + k; j++) {
+        if (dist(i * GAP, j * GAP, q, r) > near + GAP) continue;
+        regs.push(`${i},${j}`);
+        spots.push(key(i * GAP, j * GAP));
+      }
+    }
+    const cities = (await this.t.find<CityDoc>("cty", { w: this.W.id, a: spots, limit: 400 })).map((x) => this.view(this.cities.get(x.id) ?? this.keep(x.d)));
+    const sites: SiteView[] = [];
+    for (const x of await this.t.find<SiteDoc>("sit", { w: this.W.id, a: regs, min: this.now, limit: 900 })) {
+      const s = x.d;
+      const v: SiteView = { q: s.q, r: s.r };
+      if (s.down > this.now) v.down = s.down;
+      if (s.own) v.own = { uid: s.own, name: s.ownName, tag: s.ownTag, cid: s.ownCid };
+      if (s.calm > this.now) v.calm = s.calm;
+      if (s.busy > this.now) v.busy = s.busy;
+      sites.push(v);
+    }
+    return { cities, sites, at: this.now };
+  }
+  private view(d: CityDoc): CityView {
+    return { uid: d.uid, name: d.name, tag: d.tag, cid: d.cid, q: d.q, r: d.r, fort: d.c.b.fortaleza, pow: power(d.c), shield: d.c.shield > this.now ? d.c.shield : 0, stage: stageOf(d.c.dragon.lvl, d.c.dragon.born), line: d.c.dragon.line, bot: d.bot !== undefined };
+  }
+
+  /* -------------------------------------------------------------------- informes */
+
+  async report(uid: string, r: Omit<Report, "id" | "t">, extra?: { cfg: BattleCfg; orders: Order[] }): Promise<Report> {
+    const rep: Report = { id: rid(), t: this.now, ...r };
+    if (extra) rep.replay = true;
+    if (uid.startsWith("bot-")) return rep;
+    await this.t.put("rep", { id: rep.id, w: this.W.id, a: uid, b: "", n: this.now, d: rep });
+    if (extra) await this.t.put("rpl", { id: rep.id, w: this.W.id, a: uid, b: "", n: this.now, d: extra });
+    return rep;
+  }
+
+  /* -------------------------------------------------------------------- marchas */
+
+  private async saveMarch(m: MarchDoc): Promise<void> {
+    await this.t.put<MarchDoc>("mar", { id: m.id, w: this.W.id, a: m.uid, b: key(m.to[0], m.to[1]), n: m.t1, d: m });
+  }
+  async marches(uid: string): Promise<MarchDoc[]> {
+    return (await this.t.find<MarchDoc>("mar", { w: this.W.id, a: uid, limit: 40 })).map((x) => x.d);
+  }
+  private free(d: CityDoc): void {
+    if (d.busy > this.now) fail("Termina primero la batalla que tienes en curso.");
+  }
+
+  async send(d: CityDoc, o: { kind?: string; q: number; r: number; army?: Army; dragon?: boolean; form?: FormId; direct?: boolean; stay?: boolean }): Promise<March> {
+    const now = this.now;
+    const c = d.c;
+    advance(c, now);
+    this.free(d);
+    const q = Math.trunc(Number(o.q));
+    const r = Math.trunc(Number(o.r));
+    if (!Number.isFinite(q) || !Number.isFinite(r) || (q === d.q && r === d.r)) fail("Elige un lugar del mapa.");
+    const T = await this.cityAt(q, r);
+    const site = T ? null : siteAt(this.W.seed, q, r);
+    const far = dist(d.q, d.r, q, r);
+    const mine = await this.marches(d.uid);
+    const base = { id: rid(), uid: d.uid, who: d.name, from: [d.q, d.r] as [number, number], to: [q, r] as [number, number], t0: now, form: (["muro", "cuna", "abanico"].includes(o.form ?? "") ? o.form : "abanico") as FormId };
+
+    if (o.kind === "halcon") {
+      if (c.b.atalaya < 1) fail("Primero construye la Atalaya.");
+      if (!T) fail("Los halcones solo exploran ciudades.");
+      if (mine.filter((m) => m.kind === "halcon").length >= 3) fail("Tus halcones ya están volando.");
+      if (far > reachOf(c) + 14) fail("Está demasiado lejos para tus halcones.");
+      const m: MarchDoc = { ...base, kind: "halcon", st: "go", name: T!.name, l: 0, t1: now + scoutSecs(far, know(c, "cetreria") * KNOW.cetreria.per) * 1000, army: {}, dragon: false, direct: false, rm: 0 };
+      await this.saveMarch(m);
+      this.mark(d);
+      return m;
+    }
+
+    const army: Army = {};
+    for (const u of TROOP_IDS) {
+      const n = Math.floor(Number(o.army?.[u] ?? 0));
+      if (!(n > 0)) continue;
+      if (n > (c.troops[u] ?? 0)) fail(`No tienes tantos ${TROOPS[u].name.toLowerCase()} en casa.`);
+      army[u] = n;
+    }
+    const fighters = armyCount(army) - (army.porteador ?? 0);
+    const dragon = !!o.dragon;
+    if (dragon && !canFly(c)) fail(c.dragon.out ? `${c.dragon.name} está fuera.` : `${c.dragon.name} necesita descansar antes de volver a pelear.`);
+    if (mine.filter((m) => m.kind !== "halcon").length >= marchMax(c.b.fortaleza)) fail("Ya tienes fuera todos los ejércitos que permite tu Fortaleza.");
+
+    let kind: MarchKind;
+    let name = "";
+    let l = 0;
+    let stay = false;
+    const ally = !!T && !!d.cid && T.cid === d.cid;
+    if (T && ally) {
+      kind = "puesto";
+      name = T.name;
+      if (dragon) fail("Tu dragona no puede quedarse de refuerzo.");
+      if (!fighters) fail("Elige a quién mandar.");
+    } else if (T) {
+      kind = "ciudad";
+      name = T.name;
+      l = T.c.b.fortaleza;
+      if (!fighters) fail("Una ciudad no se toma sin tropa.");
+      if (T.c.shield > now) fail(`${T.name} está en tregua.`);
+      if (far > reachOf(c) + 10) fail("Está fuera del alcance de tu luz.");
+      const [a, b] = [power(c), power(T.c)];
+      if (T.bot === undefined && b < a * 0.35) fail("Es demasiado débil para ti. No hay gloria ahí, ni botín.");
+      const hits = (d.hits[T.uid] ?? []).filter((x) => x > now - DAY);
+      if (hits.length >= 3) fail("Ya la atacaste tres veces hoy. Déjala respirar.");
+      d.hits = Object.fromEntries(Object.entries({ ...d.hits, [T.uid]: [...hits, now] }).filter(([, v]) => v.some((x) => x > now - DAY)));
+      if (T.bot === undefined) c.shield = 0;
+    } else if (site && site.k !== "cumbre") {
+      l = site.l;
+      name = site.name;
+      kind = site.k;
+      const S = await this.site(q, r);
+      if (kind === "nacar") {
+        this.wakeBoss();
+        if (!this.bossUp()) fail("Nácar se hundió. Todavía no despierta.");
+        if (!fighters) fail("Nácar no baja la cabeza ante una dragona sola. Lleva tropa.");
+        const B = c.boss;
+        if (B.next <= now) Object.assign(B, { used: 0, next: now + DAY });
+        if (B.used >= BOSS_TRIES) fail("Ya la enfrentaste tres veces hoy.");
+        B.used++;
+      } else {
+        if (!inReach(c, d.q, d.r, q, r)) fail("Está fuera del alcance de tu luz. Haz crecer a tu dragona o enciende un fogaril más cerca.");
+        if (S.down > now) fail("Ahí ya no queda nadie. Vuelve más tarde.");
+        if (S.busy > now) fail("Alguien está peleando ahí ahora mismo.");
+      }
+      if (kind === "ruina") {
+        if (c.ruins.includes(key(q, r))) fail("Ya exploraste estas ruinas.");
+        if (!fighters) fail("Manda al menos a alguien que sepa leer.");
+      } else if (kind === "fogaril") {
+        if (S.own === d.uid) {
+          kind = "puesto";
+          if (dragon) fail("Tu dragona no puede quedarse de guardia.");
+          if (!fighters) fail("Elige quién se queda de guardia.");
+        } else {
+          if (S.own && S.ownCid && S.ownCid === d.cid) fail("Ese fogaril es de tu Cordada.");
+          if (S.calm > now) fail("Acaban de encenderlo. Espera a que baje la guardia.");
+          if (litFull(c)) fail("Tu Fortaleza ya no puede con más fogariles.");
+          stay = !!o.stay;
+        }
+      }
+      if (!fighters && !dragon) fail("Los porteadores no pelean. Manda tropa.");
+    } else return fail("Ahí no hay nada que hacer.");
+
+    let spd = armyCount(army) ? 99 : 9;
+    for (const u in army) spd = Math.min(spd, UNITS[u as UnitId].spd);
+    const secs = kind === "nacar" ? BOSS_MARCH : marchSecs(far, spd, kind === "ciudad", know(c, "marcha") * KNOW.marcha.per);
+    const side = mySide(c, army, base.form, dragon);
+    addArmy(c.troops, army, -1);
+    const rm = armyRoom(army);
+    c.away += rm;
+    if (dragon) c.dragon.out = true;
+    const m: MarchDoc = { ...base, kind, st: "go", name, l, t1: now + secs * 1000, army, dragon, direct: !!o.direct && dragon && kind !== "ciudad" && kind !== "puesto" && kind !== "ruina", side, rm };
+    if (stay) m.stay = true;
+    await this.saveMarch(m);
+    this.mark(d);
+    return m;
+  }
+
+  async recall(d: CityDoc, id: string): Promise<void> {
+    const r = await this.t.get<MarchDoc>("mar", id);
+    if (r && r.d.uid === d.uid) {
+      const m = r.d;
+      if (m.st !== "go" || m.kind === "halcon") fail("Ya no puede dar la vuelta.");
+      if (m.kind === "nacar") fail("Nadie da la espalda a Nácar.");
+      m.st = "back";
+      const gone = this.now - m.t0;
+      m.t0 = this.now;
+      m.t1 = this.now + Math.max(1000, gone);
+      await this.saveMarch(m);
+      return;
+    }
+    const p = await this.t.get<PostDoc>("pst", id);
+    if (!p || p.d.uid !== d.uid) fail("Ese ejército ya no está ahí.");
+    await this.leavePost(id, p!.d);
+  }
+  private async leavePost(id: string, p: PostDoc): Promise<void> {
+    const d = await this.city(p.uid);
+    await this.t.del("pst", id);
+    if (!d) return;
+    const far = dist(d.q, d.r, p.at[0], p.at[1]);
+    let spd = 99;
+    for (const u in p.army) spd = Math.min(spd, UNITS[u as UnitId].spd);
+    const secs = marchSecs(far, spd, false, know(d.c, "marcha") * KNOW.marcha.per);
+    await this.saveMarch({ id: rid(), uid: p.uid, who: d.name, kind: "puesto", st: "back", from: [d.q, d.r], to: p.at, name: p.name, l: 0, t0: this.now, t1: this.now + secs * 1000, army: p.army, dragon: false, direct: false, form: "muro", rm: armyRoom(p.army) });
+  }
+
+  /** Pone el mundo al día: todo lo que ya venció, en orden. */
+  async settle(): Promise<void> {
+    for (let g = 0; g < 60; g++) {
+      const due = await this.t.find<MarchDoc>("mar", { w: this.W.id, max: this.now, limit: 25 });
+      const fights = await this.t.find<TicketDoc>("fgt", { w: this.W.id, max: this.now, limit: 25 });
+      if (!due.length && !fights.length) break;
+      for (const f of fights) await this.closeTicket(f.d, null);
+      for (const x of due) await this.tick(x.d);
+    }
+    this.wakeBoss();
+    if (this.now - this.W.swept > HOUR) {
+      this.W.swept = this.now;
+      this.worldDirty = true;
+      for (const [k, age] of [["rep", 14 * DAY], ["rpl", 3 * DAY], ["cha", 5 * DAY]] as [string, number][]) {
+        for (const x of await this.t.find(k, { w: this.W.id, max: this.now - age, limit: 300 })) await this.t.del(k, x.id);
+      }
+      for (const x of await this.t.find<SiteDoc>("sit", { w: this.W.id, max: this.now - HOUR, limit: 300 })) await this.t.del("sit", x.id);
+    }
+  }
+  private async tick(m: MarchDoc): Promise<void> {
+    const real = this.now;
+    // las cuentas se hacen con la hora en que pasó, no con la de quien preguntó
+    this.now = Math.max(m.t1, m.t0);
+    try {
+      if (m.st === "back") await this.home(m);
+      else if (m.st === "wait") await this.resolve(m, null);
+      else await this.arrive(m);
+    } finally {
+      this.now = real;
+    }
+  }
+  private turn(m: MarchDoc): void {
+    const way = m.t1 - m.t0;
+    const go = m.st === "wait" ? Math.min(way, 90_000) : way;
+    m.st = "back";
+    m.t0 = this.now;
+    m.t1 = this.now + Math.max(3000, go);
+    delete m.cfg;
+  }
+  private async home(m: MarchDoc): Promise<void> {
+    await this.t.del("mar", m.id);
+    const d = await this.city(m.uid);
+    if (!d) return;
+    advance(d.c, this.now);
+    addArmy(d.c.troops, m.army);
+    d.c.away = Math.max(0, d.c.away - m.rm);
+    if (m.dragon) d.c.dragon.out = false;
+    if (m.loot) {
+      store(d.c, m.loot);
+      for (const r of RES) d.c.c.loot += m.loot[r] ?? 0;
+    }
+    this.mark(d);
+  }
+  private async arrive(m: MarchDoc): Promise<void> {
+    const [q, r] = m.to;
+    const d = await this.city(m.uid);
+    if (!d) return void (await this.t.del("mar", m.id));
+    advance(d.c, this.now);
+    const back = async (text: string): Promise<void> => {
+      await this.report(m.uid, { k: "nota", title: m.name, text, at: m.to });
+      this.turn(m);
+      await this.saveMarch(m);
+    };
+    if (m.kind === "halcon") return this.spy(m, d);
+    if (m.kind === "ciudad") return this.siege(m, d, back);
+    if (m.kind === "puesto") return this.settlePost(m, d, back);
+    if (m.kind === "nacar") {
+      this.wakeBoss();
+      if (!this.bossUp()) return back("Cuando llegaron, el agua ya estaba quieta. Nácar se había hundido.");
+      m.cfg = bossCfg(hash(this.W.seed, m.t1 & 0xffff), m.side!, this.W.boss.dmg[m.uid] ? this.W.boss.hp : 1e9, this.W.boss.n);
+    } else {
+      const s = siteAt(this.W.seed, q, r);
+      if (!s) return back("No había nada.");
+      const S = await this.site(q, r);
+      if (m.kind === "ruina") {
+        if (d.c.ruins.includes(key(q, r))) return back("Ya no quedaba nada por leer.");
+        d.c.ruins.push(key(q, r));
+        d.c.c.ruin++;
+        m.loot = ruinGift(d.c.ruins.length);
+        await this.report(m.uid, { k: "nota", title: s.name, text: `ruina:${(d.c.ruins.length - 1) % 12}`, at: m.to, loot: m.loot });
+        this.mark(d);
+        this.turn(m);
+        return this.saveMarch(m);
+      }
+      if (S.down > this.now) return back("Alguien pasó antes. Solo quedaban brasas.");
+      if (S.busy > this.now) return back("Ya había una batalla ahí. Dieron media vuelta.");
+      if (m.kind === "fogaril" && (S.own === m.uid || (S.own && S.ownCid && S.ownCid === d.cid))) return back("El fogaril ya estaba encendido por los tuyos.");
+      m.cfg = await this.guardCfg(m, s, S);
+      if (m.direct) {
+        S.busy = this.now + DIRECT_WAIT;
+        await this.saveSite(S);
+      }
+    }
+    if (m.direct) {
+      m.st = "wait";
+      m.t1 = this.now + DIRECT_WAIT;
+      return this.saveMarch(m);
+    }
+    await this.resolve(m, null);
+  }
+  /** Quién defiende un sitio: su guardia, o la guarnición de quien lo tiene. */
+  private async guardCfg(m: MarchDoc, s: Site, S: SiteDoc): Promise<BattleCfg> {
+    const seed = hash(this.W.seed, s.q, s.r, m.t1 & 0xffff);
+    if (!S.own) return siteCfg(seed, m.side!, s);
+    const posts = await this.t.find<PostDoc>("pst", { w: this.W.id, b: key(s.q, s.r), limit: 40 });
+    const O = await this.city(S.own);
+    let army: Army = { recluta: 14 * s.l ** 2, arquero: 9 * s.l ** 2 };
+    for (const p of posts) army = plus(army, p.d.army);
+    return garrisonCfg(seed, m.side!, O ? mySide(O.c, army, "muro", false) : { ...m.side!, army, dragon: null });
+  }
+
+  /** Cierra una batalla contra la Bruma, dirigida o no. */
+  async resolve(m: MarchDoc, orders: Order[] | null): Promise<{ win: boolean; report: Report }> {
+    const d = (await this.city(m.uid))!;
+    const c = d.c;
+    advance(c, this.now);
+    const cfg = m.cfg!;
+    const b = new Battle(cfg, orders === null).run(orders ?? []);
+    const win = b.win === 0;
+    const left = b.survivors(0);
+    const boss = m.kind === "nacar";
+    if (!win && !boss) {
+      if (b.fled) for (const u in left) left[u as UnitId] = Math.floor((left[u as UnitId] ?? 0) * 0.6);
+      else for (const u in left) delete left[u as UnitId];
+    }
+    const dead = plus(m.army, left, -1);
+    if (boss) for (const u in dead) dead[u as UnitId] = Math.ceil((dead[u as UnitId] ?? 0) * (1 - BOSS_SPARE));
+    const hurt = takeLosses(c, dead, win || boss ? 1 : 0.5);
+    const foeLeft = b.survivors(1);
+    const foe = cfg.waves.reduce((a, w) => plus(a, w.army), { ...cfg.sides[1].army });
+    const foeDead = plus(foe, foeLeft, -1);
+    c.c.kill += armyCount(foeDead);
+    if (orders) {
+      c.c.direct++;
+      c.c.skill += b.orders.filter((o) => o.s !== "retira").length;
+    }
+    if (m.dragon) c.dragon.hp = Math.max(0.03, b.drakeHp(0));
+    m.army = plus(m.army, dead, -1);
+    const rm = armyRoom(m.army);
+    c.away = Math.max(0, c.away - (m.rm - rm));
+    m.rm = rm;
+
+    const rep: Omit<Report, "id" | "t"> = { k: win ? "win" : "lose", title: m.name, at: m.to, sent: { ...cfg.sides[0].army }, dead, hurt, foe, foeDead };
+    if (boss) {
+      const B = this.W.boss;
+      let dmg = Math.round(b.bossDmg);
+      if (!B.dmg[d.uid]) {
+        // Nácar se crece con cada ciudad que la reta: hacen falta unas cinco peleas por cabeza para hundirla
+        const more = Math.round(dmg * 4.2 * Math.max(0, (B.t1 - this.now) / (B.t1 - B.t0)));
+        B.hp += more;
+        B.max += more;
+      }
+      dmg = Math.min(B.hp, dmg);
+      B.hp -= dmg;
+      B.dmg[d.uid] = (B.dmg[d.uid] ?? 0) + dmg;
+      this.worldDirty = true;
+      c.c.boss++;
+      Object.assign(rep, { k: "nacar", dmg, foe: undefined, foeDead: undefined });
+      if (m.dragon) {
+        rep.xp = Math.round(60 * 1.22 ** c.b.fortaleza);
+        gainXp(c, rep.xp);
+      }
+      if (B.hp <= 0) this.sinkBoss(true);
+    } else {
+      const s = siteAt(this.W.seed, m.to[0], m.to[1])!;
+      const S = await this.site(s.q, s.r);
+      S.busy = 0;
+      if (m.dragon) {
+        rep.xp = Math.round(siteXp(s) * (win ? 1 : 0.15));
+        gainXp(c, rep.xp);
+      }
+      if (win) {
+        if (s.k === "fogaril") {
+          await this.light(d, m, s, S);
+          rep.text = "luz";
+        } else {
+          m.loot = carry(siteLoot(s), loadOf(c, m.army, m.dragon));
+          rep.loot = m.loot;
+          S.down = this.now + respawn(s);
+          if (s.k === "camp") {
+            c.c.camp++;
+            c.c.campL = Math.max(c.c.campL, s.l);
+          } else c.c.hold++;
+        }
+      }
+      await this.saveSite(S);
+    }
+    if (m.dragon) rep.dragon = c.dragon.hp;
+    const R = await this.report(m.uid, rep, { cfg, orders: b.orders });
+    this.mark(d);
+    if (!armyCount(m.army) && !m.dragon) await this.t.del("mar", m.id);
+    else {
+      this.turn(m);
+      await this.saveMarch(m);
+    }
+    return { win, report: R };
+  }
+  /** Un fogaril cambia de manos. */
+  private async light(d: CityDoc, m: MarchDoc, s: Site, S: SiteDoc): Promise<void> {
+    if (S.own) {
+      const O = await this.city(S.own);
+      if (O) {
+        O.c.lit = O.c.lit.filter((x) => x.q !== s.q || x.r !== s.r);
+        this.mark(O);
+        await this.report(O.uid, { k: "def", title: s.name, text: `${d.name} te quitó este fogaril.`, at: m.to });
+      }
+      for (const p of await this.t.find<PostDoc>("pst", { w: this.W.id, b: key(s.q, s.r), limit: 40 })) {
+        await this.t.del("pst", p.id);
+        const P = await this.city(p.d.uid);
+        if (!P) continue;
+        P.c.away = Math.max(0, P.c.away - armyRoom(p.d.army));
+        takeLosses(P.c, p.d.army, 0.8);
+        this.mark(P);
+      }
+    }
+    Object.assign(S, { own: d.uid, ownName: d.name, ownTag: d.tag, ownCid: d.cid, calm: this.now + LIT_CALM });
+    d.c.lit.push({ q: s.q, r: s.r, k: s.res!, l: s.l });
+    d.c.c.beacon++;
+    if (m.stay && armyCount(m.army)) {
+      await this.t.put<PostDoc>("pst", { id: rid(), w: this.W.id, a: d.uid, b: key(s.q, s.r), n: this.now, d: { uid: d.uid, who: d.name, at: [s.q, s.r], name: s.name, army: m.army, side: m.side!, host: d.uid } });
+      m.army = {};
+      m.rm = 0;
+    }
+  }
+  async quench(d: CityDoc, q: number, r: number): Promise<void> {
+    const S = await this.site(q, r);
+    if (S.own !== d.uid) fail("Ese fogaril no es tuyo.");
+    d.c.lit = d.c.lit.filter((x) => x.q !== q || x.r !== r);
+    for (const p of await this.t.find<PostDoc>("pst", { w: this.W.id, b: key(q, r), limit: 40 })) await this.leavePost(p.id, p.d);
+    Object.assign(S, { own: "", ownName: "", ownTag: "", ownCid: "", calm: 0 });
+    await this.saveSite(S);
+    this.mark(d);
+  }
+
+  /* --------------------------------------------------------- otras ciudades */
+
+  private async siege(m: MarchDoc, d: CityDoc, back: (t: string) => Promise<void>): Promise<void> {
+    const T = await this.cityAt(m.to[0], m.to[1]);
+    if (!T) return back("La ciudad ya no estaba.");
+    advance(T.c, this.now);
+    if (T.c.shield > this.now) return back("Llegaron tarde: la ciudad ya estaba en tregua.");
+    if (d.cid && T.cid === d.cid) return back("Ahora son de tu Cordada. Volvieron sin desenvainar.");
+    const posts = await this.t.find<PostDoc>("pst", { w: this.W.id, b: key(T.q, T.r), limit: 40 });
+    let extra: Army = {};
+    for (const p of posts) extra = plus(extra, p.d.army);
+    const own: Army = T.c.hide ? {} : { ...T.c.troops };
+    delete own.porteador;
+    const cfg = pvpCfg(hash(this.W.seed, m.t1 & 0xffff, T.q), m.side!, { ...T.c, troops: own }, extra);
+    const b = new Battle(cfg, true).run();
+    const win = b.win === 0;
+    const c = d.c;
+    const left = win ? b.survivors(0) : {};
+    const dead = plus(m.army, left, -1);
+    const hurt = takeLosses(c, dead, win ? 1 : 0.5);
+    if (m.dragon) c.dragon.hp = Math.max(0.03, b.drakeHp(0));
+    if (cfg.sides[1].dragon) T.c.dragon.hp = Math.max(0.03, b.drakeHp(1));
+    // el que defiende nunca pierde más de seis de cada diez
+    const foe = { ...cfg.sides[1].army };
+    const fallen = plus(foe, b.survivors(1), -1);
+    const foeDead = win ? share(fallen, 0.6) : fallen;
+    const lostBy = (part: Army): Army => {
+      const out: Army = {};
+      for (const u in part) {
+        const n = Math.min(part[u as UnitId] ?? 0, Math.floor(((foeDead[u as UnitId] ?? 0) * (part[u as UnitId] ?? 0)) / Math.max(1, foe[u as UnitId] ?? 0)));
+        if (n > 0) out[u as UnitId] = n;
+      }
+      return out;
+    };
+    const ownDead = lostBy(own);
+    addArmy(T.c.troops, ownDead, -1);
+    const ownHurt = takeLosses(T.c, ownDead, 1.3);
+    for (const p of posts) {
+      const x = lostBy(p.d.army);
+      const P = await this.city(p.d.uid);
+      p.d.army = plus(p.d.army, x, -1);
+      if (P) {
+        P.c.away = Math.max(0, P.c.away - armyRoom(x));
+        takeLosses(P.c, x);
+        this.mark(P);
+      }
+      if (armyCount(p.d.army)) await this.t.put("pst", p);
+      else await this.t.del("pst", p.id);
+    }
+    m.army = left;
+    const rm = armyRoom(left);
+    c.away = Math.max(0, c.away - (m.rm - rm));
+    m.rm = rm;
+    c.c.kill += armyCount(foeDead);
+    T.c.c.kill += armyCount(dead);
+    let xp = 0;
+    if (m.dragon) {
+      xp = Math.round(30 * 1.32 ** Math.min(13, T.c.b.fortaleza) * (win ? 1 : 0.2));
+      gainXp(c, xp);
+    }
+    if (win) {
+      const safe = vaultOf(T.c);
+      const pot: Cost = {};
+      for (const r of RES) pot[r] = Math.floor(Math.max(0, T.c.bag[r] - safe) * 0.5);
+      m.loot = carry(pot, loadOf(c, left, m.dragon));
+      for (const r of RES) T.c.bag[r] -= m.loot[r] ?? 0;
+      c.c.pvp++;
+      T.c.shield = Math.max(T.c.shield, this.now + LOSER_CALM);
+    }
+    const play = { cfg, orders: b.orders };
+    await this.report(m.uid, { k: win ? "win" : "lose", title: T.name, at: m.to, sent: { ...cfg.sides[0].army }, dead, hurt, foe, foeDead, ...(m.loot ? { loot: m.loot } : {}), ...(xp ? { xp } : {}), ...(m.dragon ? { dragon: c.dragon.hp } : {}) }, play);
+    await this.report(T.uid, { k: win ? "saqueo" : "def", title: d.name, at: m.from, text: win ? `${d.name} venció a tu guardia. Tu ciudad queda en tregua unas horas.` : `Tu ciudad rechazó a ${d.name}.`, sent: foe, dead: ownDead, hurt: ownHurt, foe: { ...cfg.sides[0].army }, foeDead: dead, ...(m.loot ? { loot: m.loot } : {}) }, play);
+    this.mark(d);
+    this.mark(T);
+    if (!armyCount(m.army) && !m.dragon) return void (await this.t.del("mar", m.id));
+    this.turn(m);
+    await this.saveMarch(m);
+  }
+  private async settlePost(m: MarchDoc, d: CityDoc, back: (t: string) => Promise<void>): Promise<void> {
+    const [q, r] = m.to;
+    const T = await this.cityAt(q, r);
+    const S = T ? null : await this.site(q, r);
+    if (T ? !d.cid || T.cid !== d.cid : S!.own !== d.uid) return back("Ya no los esperaban. Vuelven a casa.");
+    await this.t.del("mar", m.id);
+    await this.t.put<PostDoc>("pst", { id: rid(), w: this.W.id, a: d.uid, b: key(q, r), n: this.now, d: { uid: d.uid, who: d.name, at: m.to, name: m.name, army: m.army, side: m.side!, host: T?.uid ?? d.uid } });
+    if (T && T.uid !== d.uid) await this.report(T.uid, { k: "nota", title: "Llegaron refuerzos", text: `${d.name} mandó tropa a cuidar tu ciudad.`, sent: m.army });
+  }
+  private async spy(m: MarchDoc, d: CityDoc): Promise<void> {
+    await this.t.del("mar", m.id);
+    const T = await this.cityAt(m.to[0], m.to[1]);
+    if (!T) return;
+    advance(T.c, this.now);
+    const eye = d.c.b.atalaya + know(d.c, "cetreria");
+    const guard = T.c.b.atalaya + know(T.c, "cetreria") * 0.5;
+    const good = eye + 2 >= guard;
+    const posts = await this.t.find<PostDoc>("pst", { w: this.W.id, b: key(T.q, T.r), limit: 40 });
+    let troops: Army = T.c.hide ? {} : { ...T.c.troops };
+    for (const p of posts) troops = plus(troops, p.d.army);
+    d.c.c.scout++;
+    await this.report(d.uid, {
+      k: "halcon", title: T.name, at: m.to, text: good ? "" : "Su Atalaya vio venir al halcón y solo alcanzó a mirar los almacenes.",
+      spy: { bag: Object.fromEntries(RES.map((r) => [r, Math.floor(T.c.bag[r])])), safe: vaultOf(T.c), troops: good ? troops : null, b: good ? { fortaleza: T.c.b.fortaleza, muralla: T.c.b.muralla, enfermeria: T.c.b.enfermeria, atalaya: T.c.b.atalaya } : null, dragon: T.c.dragon.born && good ? { lvl: T.c.dragon.lvl, line: T.c.dragon.line, home: canFly(T.c) && !T.c.hide } : null },
+    });
+    await this.report(T.uid, { k: "nota", title: "Un halcón sobrevoló tu ciudad", text: guard >= eye - 1 ? `Lo mandó ${d.name}.` : "No alcanzaron a ver de quién era.", at: [d.q, d.r] });
+    this.mark(d);
+  }
+
+  /* --------------------------------------------------- batallas en casa y en marcha */
+
+  async ticket(uid: string): Promise<TicketDoc | null> {
+    return (await this.t.find<TicketDoc>("fgt", { w: this.W.id, a: uid, limit: 1 }))[0]?.d ?? null;
+  }
+  async homeFight(d: CityDoc, k: "puerta" | "marea", form: FormId, dragon: boolean): Promise<Ticket> {
+    const c = d.c;
+    advance(c, this.now);
+    this.free(d);
+    let cfg: BattleCfg;
+    let n = 0;
+    if (k === "puerta") {
+      if (c.c.gate) fail("La puerta ya está en calma.");
+      if (!c.dragon.born) fail("Primero despierta a tu dragona.");
+      if ((c.troops.recluta ?? 0) < 10) fail("Necesitas al menos diez reclutas.");
+      cfg = gateCfg(hash(this.W.seed, d.q, d.r), c);
+    } else {
+      if (c.b.fortaleza < 4) fail("La Marea empieza a subir cuando tu Fortaleza llega al nivel 4.");
+      if (c.tide.next > this.now) fail("La Bruma todavía no vuelve a subir.");
+      n = c.tide.best + 1;
+      const fly = dragon && canFly(c);
+      if (armyCount(c.troops) - (c.troops.porteador ?? 0) < 1 && !fly) fail("No hay nadie en casa para defender.");
+      const real = c.troops;
+      c.troops = { ...real };
+      delete c.troops.porteador;
+      cfg = tideCfg(hash(this.W.seed, d.q, n), c, n, form, fly);
+      c.troops = real;
+      c.tide.next = this.now + TIDE_REST;
+    }
+    const T: TicketDoc = { id: rid(), uid: d.uid, k, cfg, army: { ...cfg.sides[0].army }, n, dragon: !!cfg.sides[0].dragon, until: this.now + DIRECT_WAIT };
+    d.busy = T.until;
+    await this.t.put<TicketDoc>("fgt", { id: T.id, w: this.W.id, a: d.uid, b: "", n: T.until, d: T });
+    this.mark(d);
+    return this.showTicket(T);
+  }
+  private showTicket(T: TicketDoc): Ticket {
+    return { id: T.id, k: T.k, cfg: T.cfg, until: T.until, title: T.k === "puerta" ? "La puerta" : `Marea ${T.n}` };
+  }
+  async closeTicket(T: TicketDoc, orders: Order[] | null): Promise<{ win: boolean; report: Report } | null> {
+    await this.t.del("fgt", T.id);
+    const d = await this.city(T.uid);
+    if (!d) return null;
+    const c = d.c;
+    advance(c, this.now);
+    d.busy = 0;
+    const b = new Battle(T.cfg, orders === null).run(orders ?? []);
+    const win = b.win === 0;
+    const foe = T.cfg.waves.reduce((a, w) => plus(a, w.army), { ...T.cfg.sides[1].army });
+    const foeDead = plus(foe, b.survivors(1), -1);
+    if (orders) {
+      c.c.direct++;
+      c.c.skill += b.orders.filter((o) => o.s !== "retira").length;
+    }
+    c.c.kill += armyCount(foeDead);
+    const rep: Omit<Report, "id" | "t"> = { k: "marea", title: T.k === "puerta" ? "La puerta" : `Marea ${T.n}`, sent: T.army, foe, foeDead, text: win ? "win" : "lose" };
+    if (T.k === "puerta") {
+      if (win) c.c.gate++;
+      rep.dead = {};
+    } else {
+      const fallen = plus(T.army, b.survivors(0), -1);
+      const dead = win ? fallen : share(fallen, 0.5);
+      for (const u in dead) dead[u as UnitId] = Math.min(dead[u as UnitId] ?? 0, c.troops[u as UnitId] ?? 0);
+      addArmy(c.troops, dead, -1);
+      rep.dead = dead;
+      rep.hurt = takeLosses(c, dead, 1.6);
+      if (T.dragon) {
+        c.dragon.hp = Math.max(0.03, b.drakeHp(0));
+        rep.dragon = c.dragon.hp;
+        rep.xp = Math.round(tideXp(T.n) * (win ? 1 : 0.2));
+        gainXp(c, rep.xp);
+      }
+      if (win) {
+        c.tide.best = Math.max(c.tide.best, T.n);
+        c.c.tide++;
+        rep.loot = store(c, tideGift(T.n));
+      }
+    }
+    const report = await this.report(d.uid, rep, { cfg: T.cfg, orders: b.orders });
+    this.mark(d);
+    return { win, report };
+  }
+  /** El navegador ya peleó: aquí se repite con sus órdenes para saber qué pasó de verdad. */
+  async fight(d: CityDoc, id: string, orders: Order[] | null): Promise<{ win: boolean; report: Report }> {
+    const f = await this.t.get<TicketDoc>("fgt", id);
+    if (f && f.d.uid === d.uid) return (await this.closeTicket(f.d, orders))!;
+    const m = await this.t.get<MarchDoc>("mar", id);
+    if (!m || m.d.uid !== d.uid || m.d.st !== "wait" || !m.d.cfg) fail("Esa batalla ya terminó.");
+    return this.resolve(m!.d, orders);
+  }
+
+  /* --------------------------------------------------------------------- Nácar */
+
+  bossUp(): boolean {
+    const B = this.W.boss;
+    return B.hp > 0 && this.now >= B.t0 && this.now < B.t1;
+  }
+  private wakeBoss(): void {
+    const B = this.W.boss;
+    if (B.hp > 0 && this.now >= B.t1) this.sinkBoss(false);
+  }
+  private sinkBoss(won: boolean): void {
+    const W = this.W;
+    const B = W.boss;
+    W.prev = { n: (W.prev?.n ?? 0) + 1, won, max: B.max, dmg: B.dmg };
+    W.boss = { n: B.n + (won ? 1 : 0), hp: BOSS_HP, max: BOSS_HP, t0: this.now + BOSS_SLEEP, t1: this.now + BOSS_SLEEP + BOSS_LONG, dmg: {} };
+    this.worldDirty = true;
+  }
+  /** Paga lo ganado contra la Nácar anterior. */
+  async payBoss(d: CityDoc): Promise<void> {
+    const P = this.W.prev;
+    if (!P || d.c.boss.paid >= P.n) return;
+    d.c.boss.paid = P.n;
+    this.mark(d);
+    const dmg = P.dmg[d.uid] ?? 0;
+    if (!dmg) return;
+    const part = dmg / P.max;
+    const g = bossGift(d.c, part, P.won);
+    gain(d.c.bag, g.bag);
+    d.c.dragon.pearls += g.pearls;
+    await this.report(d.uid, { k: "nacar", title: P.won ? "Nácar se hundió" : "Nácar volvió al fondo", text: P.won ? `Tu gente hizo ${Math.max(0.1, part * 100).toFixed(1)}% del trabajo. ${g.pearls === 1 ? "Una perla" : `${g.pearls} perlas`} para ${d.c.dragon.name}.` : "Se fue antes de caer, pero la hicieron retroceder.", loot: g.bag, dmg });
+  }
+  async bossView(d: CityDoc): Promise<BossView> {
+    const B = this.W.boss;
+    const top = Object.entries(B.dmg).sort((a, b) => b[1] - a[1]).slice(0, 10);
+    const names: BossView["top"] = [];
+    for (const [uid, dmg] of top) {
+      const x = await this.city(uid);
+      if (x) names.push({ name: x.name, tag: x.tag, dmg });
+    }
+    const P = this.W.prev;
+    return { n: B.n, hp: B.hp, max: B.max, t0: B.t0, t1: B.t1, awake: this.bossUp(), mine: B.dmg[d.uid] ?? 0, tries: d.c.boss.next <= this.now ? BOSS_TRIES : BOSS_TRIES - d.c.boss.used, again: d.c.boss.next, top: names, last: P ? { won: P.won, share: (P.dmg[d.uid] ?? 0) / P.max } : null };
+  }
+
+  /* ------------------------------------------------------------------ Cordadas */
+
+  async cordada(id: string): Promise<Cordada | null> {
+    const r = id ? await this.t.get<Cordada>("cor", id) : null;
+    return r && r.w === this.W.id ? r.d : null;
+  }
+  private async saveCor(x: Cordada): Promise<void> {
+    let n = 0;
+    for (const m of x.mem) n += m.pow;
+    await this.t.put<Cordada>("cor", { id: x.id, w: this.W.id, a: x.name.toLowerCase(), b: "", n, d: x });
+  }
+  private roleIn(x: Cordada, uid: string): number {
+    return x.mem.find((m) => m.uid === uid)?.role ?? -1;
+  }
+  private async my(d: CityDoc, role = 0): Promise<Cordada> {
+    const x = (await this.cordada(d.cid)) ?? fail("No estás en ninguna Cordada.");
+    if (this.roleIn(x, d.uid) < role) fail("Eso lo decide quien guía la Cordada.");
+    return x;
+  }
+  /** Marca los fogariles de alguien con su Cordada actual. */
+  private async retag(d: CityDoc): Promise<void> {
+    for (const l of d.c.lit) {
+      const S = await this.site(l.q, l.r);
+      if (S.own !== d.uid) continue;
+      S.ownCid = d.cid;
+      S.ownTag = d.tag;
+      S.ownName = d.name;
+      await this.saveSite(S);
+    }
+  }
+  private async enter(x: Cordada, d: CityDoc, role: number): Promise<void> {
+    if (x.mem.length >= COR_MAX) fail("La Cordada está completa.");
+    x.req = x.req.filter((y) => y.uid !== d.uid);
+    x.mem.push({ uid: d.uid, name: d.name, role, pow: power(d.c), seen: d.seen });
+    d.cid = x.id;
+    d.tag = x.tag;
+    d.c.c.send = Math.max(1, d.c.c.send);
+    this.mark(d);
+    await this.retag(d);
+    await this.saveCor(x);
+  }
+  async corNew(d: CityDoc, name: string, tag: string): Promise<void> {
+    if (d.cid) fail("Primero sal de tu Cordada.");
+    if (name.length < 3) fail("El nombre necesita al menos tres letras.");
+    if (tag.length < 2) fail("Las siglas llevan de dos a cuatro letras.");
+    if ((await this.t.find("cor", { w: this.W.id, a: name.toLowerCase(), limit: 1 })).length) fail("Ya existe una Cordada con ese nombre.");
+    advance(d.c, this.now);
+    if (!canPay(d.c.bag, COR_COST)) fail("Fundar una Cordada cuesta 5,000 de comida y 5,000 de madera.");
+    pay(d.c.bag, COR_COST);
+    await this.enter({ id: rid(), name, tag, desc: "", open: true, mem: [], req: [], asks: [] }, d, 2);
+  }
+  async corJoin(d: CityDoc, id: string): Promise<string> {
+    if (d.cid) fail("Primero sal de tu Cordada.");
+    const x = (await this.cordada(id)) ?? fail("Esa Cordada ya no existe.");
+    if (x.open) {
+      await this.enter(x, d, 0);
+      return "Bienvenido a la Cordada.".replace("Bienvenido a", "Ya eres parte de");
+    }
+    if (!x.req.some((y) => y.uid === d.uid)) x.req.push({ uid: d.uid, name: d.name, pow: power(d.c) });
+    if (x.req.length > 40) x.req.shift();
+    await this.saveCor(x);
+    return "Enviaste tu solicitud. Te avisan cuando respondan.";
+  }
+  async corAnswer(d: CityDoc, uid: string, yes: boolean): Promise<void> {
+    const x = await this.my(d, 1);
+    if (!x.req.some((y) => y.uid === uid)) fail("Esa solicitud ya se atendió.");
+    x.req = x.req.filter((y) => y.uid !== uid);
+    const T = await this.city(uid);
+    if (yes && T && !T.cid) {
+      await this.enter(x, T, 0);
+      await this.report(uid, { k: "nota", title: x.name, text: "Te abrieron la puerta. Ya eres parte de la Cordada." });
+    } else await this.saveCor(x);
+  }
+  async corLeave(d: CityDoc, uid: string): Promise<void> {
+    const x = await this.my(d);
+    const T = uid === d.uid ? d : await this.city(uid);
+    const his = this.roleIn(x, uid);
+    if (his < 0) fail("Ya no está en la Cordada.");
+    if (uid !== d.uid && this.roleIn(x, d.uid) <= Math.max(0, his)) fail("No puedes sacar a alguien de tu mismo rango.");
+    x.mem = x.mem.filter((m) => m.uid !== uid);
+    x.asks = x.asks.filter((a) => a.uid !== uid);
+    if (T) {
+      T.cid = "";
+      T.tag = "";
+      this.mark(T);
+      await this.retag(T);
+      for (const p of await this.t.find<PostDoc>("pst", { w: this.W.id, a: uid, limit: 40 })) if (p.d.host !== uid) await this.leavePost(p.id, p.d);
+      for (const p of await this.t.find<PostDoc>("pst", { w: this.W.id, b: key(T.q, T.r), limit: 40 })) if (p.d.uid !== uid) await this.leavePost(p.id, p.d);
+      if (uid !== d.uid) await this.report(uid, { k: "nota", title: x.name, text: "Te soltaron de la cuerda. Ya no eres parte de la Cordada." });
+    }
+    if (!x.mem.length) return this.t.del("cor", x.id);
+    if (!x.mem.some((m) => m.role === 2)) x.mem.sort((a, b) => b.role - a.role || b.pow - a.pow)[0]!.role = 2;
+    await this.saveCor(x);
+  }
+  async corRole(d: CityDoc, uid: string, role: number): Promise<void> {
+    const x = await this.my(d, 2);
+    const m = x.mem.find((y) => y.uid === uid) ?? fail("Ya no está en la Cordada.");
+    if (uid === d.uid) fail("Para dejar la guía, pásasela a otra persona.");
+    m.role = Math.max(0, Math.min(2, Math.trunc(role)));
+    if (m.role === 2) x.mem.find((y) => y.uid === d.uid)!.role = 1;
+    await this.saveCor(x);
+  }
+  async corEdit(d: CityDoc, desc: string, open: boolean): Promise<void> {
+    const x = await this.my(d, 2);
+    x.desc = desc;
+    x.open = open;
+    await this.saveCor(x);
+  }
+  /** Pide manos para una obra: cada compañero le quita un poco de tiempo. */
+  async corAsk(d: CityDoc, i: number): Promise<void> {
+    const x = await this.my(d);
+    advance(d.c, this.now);
+    const j = d.c.builds[i] ?? fail("Esa obra ya terminó.");
+    const id = `${d.uid}:${j.b}:${j.l}`;
+    if (x.asks.some((a) => a.id === id)) fail("Ya pediste ayuda para esta obra.");
+    x.asks = x.asks.filter((a) => a.t1 > this.now).slice(-60);
+    x.asks.push({ id, uid: d.uid, name: d.name, what: j.b, l: j.l, t1: j.t1, by: [] });
+    await this.saveCor(x);
+  }
+  async corHelp(d: CityDoc): Promise<number> {
+    const x = await this.my(d);
+    let n = 0;
+    for (const a of x.asks) {
+      if (a.uid === d.uid || a.by.includes(d.uid) || a.t1 <= this.now || a.by.length >= 10) continue;
+      const T = await this.city(a.uid);
+      if (!T) continue;
+      advance(T.c, this.now);
+      const j = T.c.builds.find((y) => y.b === (a.what as BuildingId) && y.l === a.l);
+      a.by.push(d.uid);
+      n++;
+      if (!j) continue;
+      j.t1 = Math.max(this.now, j.t1 - Math.max(MIN, workSecs(T.c, j.b, j.l) * 12));
+      a.t1 = j.t1;
+      this.mark(T);
+    }
+    if (n) {
+      store(d.c, { com: 60 * n * d.c.b.fortaleza, mad: 60 * n * d.c.b.fortaleza });
+      this.mark(d);
+    }
+    x.asks = x.asks.filter((a) => a.t1 > this.now && a.by.length < 10);
+    await this.saveCor(x);
+    return n;
+  }
+  async corView(id: string, d: CityDoc): Promise<CorView | null> {
+    const x = await this.cordada(id);
+    if (!x) return null;
+    let sum = 0;
+    let changed = false;
+    if (d.cid === id) {
+      const m = x.mem.find((y) => y.uid === d.uid);
+      const p = power(d.c);
+      if (m && (m.pow !== p || m.name !== d.name || this.now - m.seen > 5 * MIN)) {
+        Object.assign(m, { pow: p, name: d.name, seen: this.now });
+        changed = true;
+      }
+    }
+    for (const m of x.mem) sum += m.pow;
+    if (changed) await this.saveCor(x);
+    const mine = d.cid === id;
+    return { id: x.id, name: x.name, tag: x.tag, desc: x.desc, open: x.open, pow: sum, mem: [...x.mem].sort((a, b) => b.role - a.role || b.pow - a.pow), req: mine && this.roleIn(x, d.uid) >= 1 ? x.req : [], asks: mine ? x.asks.filter((a) => a.t1 > this.now) : [] };
+  }
+  async corList(): Promise<CorRow[]> {
+    return (await this.t.find<Cordada>("cor", { w: this.W.id, desc: true, limit: 50 })).map((r) => ({ id: r.d.id, name: r.d.name, tag: r.d.tag, desc: r.d.desc, open: r.d.open, pow: r.n, n: r.d.mem.length }));
+  }
+  async renamed(d: CityDoc): Promise<void> {
+    await this.retag(d);
+    const x = await this.cordada(d.cid);
+    const m = x?.mem.find((y) => y.uid === d.uid);
+    if (x && m) {
+      m.name = d.name;
+      await this.saveCor(x);
+    }
+  }
+
+  /* --------------------------------------------------------------- charla y tabla */
+
+  async say(d: CityDoc, ch: string, text: string): Promise<void> {
+    const chan = ch === "c" ? d.cid || fail("No estás en ninguna Cordada.") : "w";
+    const last = await this.t.find<Msg>("cha", { w: this.W.id, a: chan, desc: true, limit: 12 });
+    const mine = last.filter((x) => x.d.uid === d.uid);
+    if (mine[0] && this.now - mine[0].n < 1500) fail("Espera un momento antes de volver a escribir.");
+    if (mine.filter((x) => this.now - x.n < 20_000).length >= 5) fail("Espera un momento antes de volver a escribir.");
+    if (mine[0]?.d.text === text && this.now - mine[0].n < 30_000) fail("Eso ya lo dijiste.");
+    const m: Msg = { id: rid(), t: this.now, uid: d.uid, name: d.name, tag: d.tag, text };
+    await this.t.put<Msg>("cha", { id: m.id, w: this.W.id, a: chan, b: d.uid, n: this.now, d: m });
+  }
+  async chat(d: CityDoc, ch: string): Promise<Msg[]> {
+    const chan = ch === "c" ? d.cid : "w";
+    if (!chan) return [];
+    return (await this.t.find<Msg>("cha", { w: this.W.id, a: chan, desc: true, limit: 60 })).map((x) => x.d).filter((m) => !d.mute.includes(m.uid)).reverse();
+  }
+  async rank(): Promise<RankRow[]> {
+    return (await this.t.find<CityDoc>("cty", { w: this.W.id, desc: true, limit: 140 })).filter((x) => x.d.bot === undefined).slice(0, 100).map((x) => ({ uid: x.id, name: x.d.name, tag: x.d.tag, val: x.n, fort: x.d.c.b.fortaleza }));
+  }
+
+  /* -------------------------------------------------------------------- estado */
+
+  private show(m: MarchDoc): March {
+    const { side: _s, cfg: _c, rm: _r, stay: _y, ...rest } = m;
+    return rest;
+  }
+  async state(d: CityDoc): Promise<State> {
+    const now = this.now;
+    advance(d.c, now);
+    await this.payBoss(d);
+    const w = this.W.id;
+    const here = key(d.q, d.r);
+    const mine = await this.marches(d.uid);
+    const inc: Incoming[] = [];
+    for (const x of await this.t.find<MarchDoc>("mar", { w, b: here, limit: 30 })) {
+      const m = x.d;
+      if (m.uid === d.uid || m.st !== "go" || (m.kind !== "ciudad" && m.kind !== "puesto") || d.c.b.atalaya < 1) continue;
+      if (m.kind === "puesto") continue;
+      const from = await this.city(m.uid);
+      inc.push({ id: m.id, who: m.who, tag: from?.tag ?? "", from: m.from, t0: m.t0, t1: m.t1, size: d.c.b.atalaya >= 5 ? armyCount(m.army) : null, dragon: d.c.b.atalaya >= 3 && m.dragon });
+    }
+    const posts: Post[] = [];
+    const seen = new Set<string>();
+    for (const x of [...(await this.t.find<PostDoc>("pst", { w, a: d.uid, limit: 40 })), ...(await this.t.find<PostDoc>("pst", { w, b: here, limit: 40 }))]) {
+      if (seen.has(x.id)) continue;
+      seen.add(x.id);
+      posts.push({ id: x.id, uid: x.d.uid, who: x.d.who, at: x.d.at, name: x.d.name, army: x.d.army, mine: x.d.uid === d.uid });
+    }
+    const T = await this.ticket(d.uid);
+    const wait = mine.find((m) => m.st === "wait" && m.cfg);
+    const x = await this.cordada(d.cid);
+    if (d.cid && !x) {
+      d.cid = d.tag = "";
+      this.mark(d);
+    }
+    const reps = await this.t.find<Report>("rep", { w, a: d.uid, desc: true, limit: 40 });
+    const lw = await this.t.find<Msg>("cha", { w, a: "w", desc: true, limit: 1 });
+    const lc = d.cid ? await this.t.find<Msg>("cha", { w, a: d.cid, desc: true, limit: 1 }) : [];
+    return {
+      now,
+      me: { uid: d.uid, name: d.name, safe: d.safe, q: d.q, r: d.r, busy: d.busy, mute: d.mute },
+      city: d.c,
+      world: { id: w, name: this.W.name, seed: this.W.seed, pop: this.W.pop },
+      marches: mine.map((m) => this.show(m)),
+      incoming: inc,
+      posts,
+      ticket: T ? this.showTicket(T) : wait ? { id: wait.id, k: "marcha", cfg: wait.cfg!, until: wait.t1, title: wait.name } : null,
+      boss: await this.bossView(d),
+      cor: x ? { id: x.id, name: x.name, tag: x.tag, role: this.roleIn(x, d.uid), asks: x.asks.filter((a) => a.uid !== d.uid && a.t1 > now && !a.by.includes(d.uid) && a.by.length < 10).length, reqs: this.roleIn(x, d.uid) >= 1 ? x.req.length : 0 } : null,
+      unread: reps.filter((r) => !r.d.seen).length,
+      news: ((r) => (r ? { id: r.id, k: r.d.k, title: r.d.title, text: r.d.text ?? "" } : null))(reps.find((r) => !r.d.seen)),
+      chat: { w: lw[0]?.n ?? 0, c: lc[0]?.n ?? 0 },
+    };
+  }
+  async reports(d: CityDoc): Promise<Report[]> {
+    const l = await this.t.find<Report>("rep", { w: this.W.id, a: d.uid, desc: true, limit: 60 });
+    const out = l.map((x) => ({ ...x.d }));
+    for (const x of l) {
+      if (x.d.seen) continue;
+      x.d.seen = true;
+      await this.t.put("rep", x);
+    }
+    return out;
+  }
+  async replay(d: CityDoc, id: string): Promise<{ cfg: BattleCfg; orders: Order[] }> {
+    const r = await this.t.get<{ cfg: BattleCfg; orders: Order[] }>("rpl", id);
+    if (!r || r.a !== d.uid) fail("Esa batalla ya no se guarda.");
+    return r!.d;
+  }
+  /** Borra todo rastro de una cuenta en el mundo. */
+  async wipe(d: CityDoc): Promise<void> {
+    if (d.cid) await this.corLeave(d, d.uid);
+    for (const l of [...d.c.lit]) await this.quench(d, l.q, l.r);
+    for (const k of ["mar", "rep", "rpl", "pst", "fgt"]) for (const x of await this.t.find(k, { w: this.W.id, a: d.uid, limit: 500 })) await this.t.del(k, x.id);
+    for (const x of await this.t.find("cha", { w: this.W.id, b: d.uid, limit: 500 })) await this.t.del("cha", x.id);
+    delete this.W.boss.dmg[d.uid];
+    this.W.pop = Math.max(0, this.W.pop - 1);
+    this.worldDirty = true;
+    await this.t.del("cty", d.uid);
+    this.cities.delete(d.uid);
+    this.dirty.delete(d.uid);
+  }
+}
+export const newWorld = (id: string, seed: number, now: number): World => ({
+  id, name: ["Cumbres de Ceniza", "Los Riscos Altos", "Sierra Tizón", "Mar de Bruma", "Las Hermanas", "Collado Frío"][(Number(id.replace(/\D/g, "")) - 1 || 0) % 6]!, seed, born: now, next: 0, pop: 0,
+  boss: { n: 1, hp: BOSS_HP, max: BOSS_HP, t0: now, t1: now + BOSS_LONG, dmg: {} }, prev: null, swept: now,
+});
+export { capOf, restMs, saveOf, STAGES, dragonSnap, armyLoad, isTroop };
+export type { Row, KnowId, TroopId };

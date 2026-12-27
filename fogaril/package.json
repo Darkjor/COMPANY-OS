@@ -1,0 +1,32 @@
+{
+  "name": "fogaril",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Fogaril: estrategia multijugador en el navegador. Cría a la última dragona y enciende las cumbres.",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "server": "node src/server/node.ts",
+    "start": "npm run build && npm run server",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run --config vitest.config.ts",
+    "balance": "node tools/balance.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/asap": "^6.0.0",
+    "@fontsource-variable/grenze-gotisch": "^6.0.0",
+    "postgres": "^4.4.0",
+    "preact": "^11.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}
