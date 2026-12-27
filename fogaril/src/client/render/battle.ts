@@ -682,8 +682,11 @@ export class BattleScene implements Scene {
       if (p < 0.02 && Math.random() < 0.1) this.hear("golpe", 0.5);
     } else if (f.sp > 0.35) fr = Math.floor(f.ph) % 4;
     let col: Color | null = null;
-    if (s.burnK > 0) col = [1.25, 0.82, 0.66];
-    else if (s.stun > 0) col = [1.12, 1.12, 1.3];
+    if (s.burnK > 0) {
+      // alumbrado por su propio fuego, que tiembla
+      const k = 0.5 + 0.5 * Math.sin(this.t * 19 + f.late * 23);
+      col = [1.26 + k * 0.18, 0.86 + k * 0.08, 0.46 + k * 0.06];
+    } else if (s.stun > 0) col = [1.12, 1.12, 1.3];
     else if (this.b.k - s.hitK < 2 && f.late > 0.72) col = [1.35, 1.2, 1.15];
     else if (s.buff > 0) col = [1.14, 1.08, 0.94];
     const dye = this.dye(u);

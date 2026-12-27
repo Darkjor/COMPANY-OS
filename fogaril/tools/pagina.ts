@@ -34,13 +34,21 @@ export function playwright(): Record<Motor, { launch(o: object): Promise<Browser
   process.exit(2);
 }
 
-/** Busca un botón por lo que dice y lo toca como un dedo: por su lugar en la pantalla. Devuelve qué estorba, si algo. */
+/** Busca un botón por lo que dice, espera a que deje de moverse y lo toca como un dedo: por su lugar en la pantalla. Devuelve qué estorba, si algo. */
 export async function press(p: Page, touch: boolean, sel: string, text = ""): Promise<string> {
-  const r = await p.evaluate(([sel, text]) => {
+  const r = await p.evaluate(async ([sel, text]) => {
     const e = [...document.querySelectorAll(sel!)].find((x) => x.getBoundingClientRect().width > 0 && (!text || (x.querySelector("b")?.textContent ?? x.textContent ?? "").trim().startsWith(text)));
     if (!e) return null;
     e.scrollIntoView({ block: "nearest" });
-    const b = e.getBoundingClientRect();
+    let b = e.getBoundingClientRect();
+    // una hoja que todavía va subiendo no se alcanza a tocar
+    for (let k = 0; k < 40; k++) {
+      await new Promise((f) => (requestAnimationFrame(f), setTimeout(f, 90)));
+      const c = e.getBoundingClientRect();
+      const still = Math.abs(c.x - b.x) + Math.abs(c.y - b.y) < 0.5;
+      b = c;
+      if (still) break;
+    }
     const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
     const top = document.elementFromPoint(x, y);
     return { x, y, by: top && (e.contains(top) || top.contains(e)) ? "" : `tapado por ${top?.className || top?.tagName || "nada: está fuera de la pantalla"}` };

@@ -4,6 +4,13 @@ export type Color = readonly [number, number, number];
 
 const N = 8;
 const MAX = 6000;
+/**
+ * Memoria de video que pueden ocupar las imágenes, en bytes. La ciudad, el mapa y una batalla caben juntos (unos 145 MB);
+ * lo que se vaya sumando batalla tras batalla, no: un teléfono modesto cierra la página cuando se le acaba.
+ */
+const ROOM = 160e6;
+/** Lo que nadie ha dibujado en este rato se puede soltar. */
+const STALE = 12_000;
 const STRIDE = 11;
 const VS = `#version 300 es
 layout(location=0) in vec2 p; layout(location=1) in vec2 u; layout(location=2) in vec4 c; layout(location=3) in vec3 k;
@@ -194,33 +201,47 @@ export class GL {
     g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.REPEAT);
     g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.REPEAT);
   }
-  private cache = new Map<string, { t: Tex; p: Promise<Tex> }>();
-  /** Pide una imagen; mientras llega se dibuja transparente. */
+  private cache = new Map<string, { t: Tex; at: number }>();
+  /** Pide una imagen; mientras llega se dibuja transparente. Se pide otra vez en cada cuadro: no hay que guardarla, porque se suelta si pasa rato sin usarse. */
   img(url: string): Tex {
-    return this.ask(url).t;
-  }
-  ready(url: string): Promise<Tex> {
-    return this.ask(url).p;
-  }
-  private ask(url: string): { t: Tex; p: Promise<Tex> } {
+    const at = performance.now();
     const had = this.cache.get(url);
-    if (had) return had;
+    if (had) {
+      had.at = at;
+      return had.t;
+    }
     const t = this.blank();
     const i = new Image();
     i.decoding = "async";
-    const p = new Promise<Tex>((ok) => {
-      i.onload = () => {
-        void i.decode().catch(() => undefined).then(() => {
-          this.upload(t, i);
-          ok(t);
-        });
-      };
-      i.onerror = () => ok(t);
-    });
+    i.onload = () => {
+      void i.decode().catch(() => undefined).then(() => {
+        this.upload(t, i);
+        this.trim();
+      });
+    };
     i.src = url;
-    const o = { t, p };
-    this.cache.set(url, o);
-    return o;
+    this.cache.set(url, { t, at });
+    return t;
+  }
+  /** Bytes de video que ocupan las imágenes, con sus reducciones. */
+  weight(): number {
+    let n = 0;
+    for (const { t } of this.cache.values()) if (t.ok) n += (t.w * t.h * 16) / 3;
+    return n;
+  }
+  /** Si ya no caben, suelta lo que lleva más rato sin dibujarse. La ciudad y el mapa van al final: a ellos siempre se vuelve. */
+  private trim(): void {
+    let n = this.weight();
+    if (n <= ROOM) return;
+    const now = performance.now();
+    const home = (u: string): number => (/\/(ciudad|mapa)\//.test(u) ? 1 : 0);
+    const old = [...this.cache].filter(([, o]) => o.t.ok && now - o.at > STALE).sort(([a, x], [b, y]) => home(a) - home(b) || x.at - y.at);
+    for (const [u, { t }] of old) {
+      if (n <= ROOM) break;
+      n -= (t.w * t.h * 16) / 3;
+      this.g.deleteTexture(t.t);
+      this.cache.delete(u);
+    }
   }
 
   resize(): boolean {

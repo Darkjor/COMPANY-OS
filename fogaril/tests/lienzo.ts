@@ -71,7 +71,7 @@ export class GL implements Record<keyof import("../src/client/gl.ts").GL, unknow
     if (p) { t.w = p.width; t.h = p.height; }
     return t;
   }
-  async ready(url: string): Promise<Tex> { return this.img(url); }
+  weight(): number { return 0; }
   resize(): boolean {
     if (this.W === vista.W && this.H === vista.H) return false;
     this.W = vista.W; this.H = vista.H;
