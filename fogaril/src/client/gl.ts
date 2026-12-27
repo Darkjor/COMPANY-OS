@@ -53,6 +53,7 @@ export class GL {
   white: Tex;
   glow: Tex;
   soft: Tex;
+  ring: Tex;
   /** Cámara: centro del mundo, aumento y desplazamiento en pantalla. */
   cx = 0;
   cy = 0;
@@ -106,6 +107,16 @@ export class GL {
       c.fillStyle = r;
       c.fillRect(0, 0, 128, 128);
     });
+    this.ring = this.make(256, (c) => {
+      const r = c.createRadialGradient(128, 128, 88, 128, 128, 126);
+      r.addColorStop(0, "rgba(255,255,255,0)");
+      r.addColorStop(0.62, "rgba(255,255,255,.35)");
+      r.addColorStop(0.8, "rgba(255,255,255,1)");
+      r.addColorStop(0.9, "rgba(255,255,255,.4)");
+      r.addColorStop(1, "rgba(255,255,255,0)");
+      c.fillStyle = r;
+      c.fillRect(0, 0, 256, 256);
+    });
     this.soft = this.make(64, (c) => {
       const r = c.createRadialGradient(32, 32, 0, 32, 32, 32);
       r.addColorStop(0, "rgba(255,255,255,1)");
@@ -143,7 +154,6 @@ export class GL {
     const g = this.g;
     const t = g.createTexture()!;
     g.activeTexture(g.TEXTURE0);
-    this.slots[0] = null;
     g.bindTexture(g.TEXTURE_2D, t);
     g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, 1, 1, 0, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array(4));
     return { t, w: 1, h: 1, ok: false };
@@ -151,7 +161,6 @@ export class GL {
   private upload(t: Tex, src: TexImageSource & { width: number; height: number }, mip = true): void {
     const g = this.g;
     g.activeTexture(g.TEXTURE0);
-    this.slots[0] = null;
     g.bindTexture(g.TEXTURE_2D, t.t);
     g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, src);
@@ -167,7 +176,6 @@ export class GL {
   repeat(t: Tex): void {
     const g = this.g;
     g.activeTexture(g.TEXTURE0);
-    this.slots[0] = null;
     g.bindTexture(g.TEXTURE_2D, t.t);
     g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.REPEAT);
     g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.REPEAT);
@@ -333,7 +341,6 @@ export class GL {
     let b = this.fogs[n];
     if (!b) b = this.fogs[n] = { f: g.createFramebuffer()!, t: this.blank() };
     g.activeTexture(g.TEXTURE0);
-    this.slots[0] = null;
     if (b.t.w !== w || b.t.h !== h) {
       g.bindTexture(g.TEXTURE_2D, b.t.t);
       g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, w, h, 0, g.RGBA, g.UNSIGNED_BYTE, null);

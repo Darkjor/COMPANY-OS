@@ -162,6 +162,8 @@ export class Battle {
   private panicK: [number, number] = [-1, -1];
   private shots: Shot[] = [];
   private pend: Order[] = [];
+  /** Órdenes ya sabidas que faltan por aplicar (repeticiones), en orden de tick. */
+  script: Order[] = [];
   private wavesLeft: BattleCfg["waves"];
   private nid = 1;
 
@@ -251,6 +253,10 @@ export class Battle {
     if (this.over) return;
     this.ev = [];
     this.k++;
+    while (this.script.length && this.script[0]!.k <= this.k) {
+      const o = this.script.shift()!;
+      if (o.k === this.k) this.pend.push(o);
+    }
     while (this.wavesLeft.length && this.wavesLeft[0]!.at <= this.k) {
       this.deploy(1, this.wavesLeft.shift()!.army);
       this.ev.push({ k: "wave", n: this.cfg.waves.length - this.wavesLeft.length });
@@ -279,14 +285,8 @@ export class Battle {
 
   /** Repite la batalla completa con las órdenes dadas. */
   run(orders: Order[] = []): this {
-    let i = 0;
-    while (!this.over) {
-      while (i < orders.length && orders[i]!.k <= this.k + 1) {
-        const o = orders[i++]!;
-        if (o.k === this.k + 1) this.pend.push(o);
-      }
-      this.step();
-    }
+    this.script = [...orders];
+    while (!this.over) this.step();
     return this;
   }
 
