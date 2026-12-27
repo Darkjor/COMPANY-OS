@@ -26,6 +26,13 @@ def eje(n=900):
     return P, Q[:, 2], L, T, np.cross([1.0, 0, 0], T)
 
 
+def arco(V):
+    """Largo del espinazo que le toca a cada punto. Cabeza y cuerpo lo comparten para que la unión no se abra."""
+    P, _, L, T, _ = eje()
+    i = cKDTree(P).query(V, workers=-1)[1]
+    return (L[i] + ((V - P[i]) * T[i]).sum(1)).astype(F)
+
+
 def dedos(tipo):
     """Curvas de los dedos: lista de (puntos, radios) y de garras (base, dirección, largo)."""
     c = PATAS[tipo][3]
@@ -57,12 +64,13 @@ def volumen(h=0.024, corte=0.40):
     lat = np.array([1.0, 0, 0])
     en = lambda a: np.searchsorted(L, a)
     # cuello: lomos, músculo lateral y garganta
-    a = np.linspace(0.25, 3.1, 9)
+    a = np.linspace(0.66, 3.1, 10)
     k = np.array([en(q) for q in a])
     f = np.linspace(0, 1, len(a))
-    G.tubo(P[k] + lat * R[k, None] * 0.42 + U[k] * R[k, None] * 0.50, R[k] * 0.60, 0.06, n=40, espejo=True)
-    G.tubo(P[k] + lat * R[k, None] * (0.70 - 0.20 * f)[:, None] + U[k] * R[k, None] * (0.02 - 0.50 * f)[:, None], R[k] * (0.36 + 0.02 * f), 0.08, n=40, espejo=True)
-    G.tubo(P[k] - U[k] * R[k, None] * 0.62, R[k] * 0.50, 0.06, n=40)
+    g = suave(a, 0.62, 1.35)  # en la unión con la cabeza el cuello es liso, igual que del otro lado
+    G.tubo(P[k] + lat * R[k, None] * 0.42 + U[k] * R[k, None] * 0.50, R[k] * (0.28 + 0.32 * g), 0.06, n=40, espejo=True)
+    G.tubo(P[k] + lat * R[k, None] * (0.70 - 0.20 * f)[:, None] + U[k] * R[k, None] * (0.02 - 0.50 * f)[:, None], R[k] * (0.14 + 0.23 * g), 0.08, n=40, espejo=True)
+    G.tubo(P[k] - U[k] * R[k, None] * 0.62, R[k] * (0.30 + 0.20 * g), 0.06, n=40)
     # pecho, costillar, vientre y lomo
     G.elip((0, 1.44, -2.36), (0.46, 0.46, 0.62), gira((1, 0, 0), 22), 0.24)
     G.elip((0, 2.30, -2.22), (0.76, 0.98, 0.82), k=0.16)

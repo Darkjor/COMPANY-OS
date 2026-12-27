@@ -58,13 +58,14 @@ class Escena:
             if f:
                 pickle.dump((cab, tro, de), open(f, "wb"))
         s.cab, s.tro = cab, tro
+        cab.arc = D.arco(cab.P0)
         mp, mq, md, mm = m_piel(brasa=FUEGO[lin]), m_queratina(), m_diente(), m_membrana()
         s.piezas = []
         # la cabeza termina bajo la piel del cuerpo y al revés: la unión queda entre escamas
-        V = nin(cab.V) - cab.N * (0.055 * suave(cab.arc, 0.54, 0.655))[:, None]
+        V = nin(cab.V) - cab.N * (0.030 * suave(cab.arc, 0.57, 0.655))[:, None]
         V, T, at, u = recorta(V, cab.T, enciende(cab, draco.pinta(cab, pal), lumbre), cab.arc < 0.66)
         s.pon("cabeza", V, T, at, mp, cab, u)
-        V = tro.V - tro.N * (0.055 * suave(tro.arc, 0.58, 0.465))[:, None]
+        V = tro.V - tro.N * (0.030 * suave(tro.arc, 0.55, 0.465))[:, None]
         V, T, at, u = recorta(V, tro.T, enciende(tro, draco.pinta(tro, pal), lumbre), tro.arc > 0.46)
         s.pon("tronco", V, T, at, mp, tro, u)
         for n, L, m in (("cuernos", draco.adornos(cab, pal, cuello=False, linaje=lin, esc=E["cuernos"], puas=E["puas"] / 1.25), mq), ("dientes", de, md), ("lengua", draco.lengua(cab), mp)):

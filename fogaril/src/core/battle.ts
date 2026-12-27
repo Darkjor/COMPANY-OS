@@ -1,12 +1,15 @@
 /**
- * Batalla determinista. Con la misma configuración y las mismas órdenes da exactamente el mismo resultado en
- * cualquier motor de JS: por eso solo usa + - * / y Math.sqrt (nada de sin, pow, hypot ni exp). El navegador la
+ * Batalla determinista y sin azar. Con la misma configuración y las mismas órdenes da exactamente el mismo resultado
+ * en cualquier motor de JS: por eso solo usa + - * / y Math.sqrt (nada de sin, pow, hypot ni exp). El navegador la
  * dibuja en vivo, manda sus órdenes y el servidor la repite para comprobar el resultado.
+ *
+ * Regla de los arqueros: tiran antes que nadie y desde más lejos. Si acaban con todos antes de que los toquen, no hay
+ * bajas; si un solo enemigo los alcanza y no hay nadie al frente que los cubra, cunde el pánico, dejan de tirar y caen
+ * todos. Por eso 50 arrasan un campamento y 49 no vuelven.
  *
  * Campo: x lateral de -18 a 18, y de avance de -36 a 36. El lado 0 sale de abajo hacia +y; el 1, al revés.
  */
 import { FORMS, SKILLS, UNITS, type Role, type SkillId, type UnitDef } from "./data.ts";
-import { Rng } from "./rng.ts";
 import type { Army, FormId, LineId, UnitId } from "./types.ts";
 
 export const TICK = 0.1;
@@ -22,15 +25,17 @@ export interface DragonSnap {
   regen: number;
   line: LineId | null;
 }
+/** Mejoras de un ejército; 1 es sin mejora. */
+export interface Mods { atk: number; tiro: number; mag: number; hp: number; mole: number; cab: number; rng: number }
+export const NO_MODS: Mods = { atk: 1, tiro: 1, mag: 1, hp: 1, mole: 1, cab: 1, rng: 1 };
 export interface Side {
   army: Army;
-  atk: number;
-  hp: number;
-  tiro: number;
+  mods: Mods;
   form: FormId;
   dragon: DragonSnap | null;
 }
 export interface BattleCfg {
+  /** Solo para el dibujo (dónde cae cada figura); no cambia el resultado. */
   seed: number;
   sides: [Side, Side];
   wall: { side: 0 | 1; hp: number; dps: number } | null;
@@ -41,8 +46,8 @@ export interface BattleCfg {
   tie: 0 | 1;
   boss?: { hp: number; dps: number };
 }
-/** Orden del jugador a su dragona. */
-export interface Order { k: number; s: SkillId; x: number; y: number; dx: number; dy: number }
+/** Orden del jugador: una habilidad de su dragona o tocar retirada. */
+export interface Order { k: number; s: SkillId | "retira"; x: number; y: number; dx: number; dy: number }
 
 export interface Squad {
   id: number;
@@ -68,8 +73,12 @@ export interface Squad {
   buff: number;
   shield: number;
   cd: number;
-  luck: number;
   dmg: number;
+  /** Un tirador alcanzado cuerpo a cuerpo. */
+  touch: boolean;
+  /** Daño de ahogados en este instante: los que caen por él se levantan de su lado. */
+  bite: number;
+  biter: Squad | null;
   flank: boolean;
   fighting: boolean;
   hitK: number;
@@ -88,6 +97,7 @@ export interface Drake {
   dy: number;
   cd: number;
   roarK: number;
+  spits: number;
 }
 export type Ev =
   | { k: "shot"; a: number; b: number; u: UnitId | "dragon" | "muro"; side: 0 | 1; ticks: number }
@@ -98,6 +108,8 @@ export type Ev =
   | { k: "wallDown"; side: 0 | 1 }
   | { k: "drakeOut"; side: 0 | 1 }
   | { k: "heal"; id: number }
+  | { k: "rise"; id: number; n: number; x: number; y: number }
+  | { k: "panic"; side: 0 | 1 }
   | { k: "end"; win: 0 | 1 };
 interface Shot { at: number; side: 0 | 1; to: Squad | null; drake: boolean; dmg: number; splash: number; u: UnitId | "dragon" | "muro" }
 
@@ -110,11 +122,19 @@ export const BREATH_AT = [9, 12, 15] as const;
 export const DIVE_AT = 12;
 const SWOOP = 26;
 
-const splitOf = (role: Role, n: number): number => (role === "jefe" ? 1 : role === "mole" || role === "aire" ? (n <= 2 ? 1 : n <= 8 ? 2 : 3) : n <= 9 ? 1 : n <= 40 ? 2 : 3);
-const ROW: Record<Role, number> = { mole: 15, linea: 18, jefe: 21, apoyo: 25, tiro: 28, monta: 20, aire: 32 };
-const ORDER: UnitId[] = ["coloso", "varado", "piquero", "quillero", "peon", "errante", "sargazo", "farera", "anclas", "nacar", "farolero", "campanera", "hondero", "arponero", "tronador", "cabrero", "lebrel", "quebranta", "alcaravan"];
+const splitOf = (role: Role, n: number): number => (role === "jefe" || role === "carga" ? 1 : role === "mole" || role === "aire" ? (n <= 2 ? 1 : n <= 8 ? 2 : 3) : n <= 9 ? 1 : n <= 40 ? 2 : 3);
+const ROW: Record<Role, number> = { mole: 15, linea: 18, jefe: 21, apoyo: 25, tiro: 28, monta: 20, aire: 31, carga: 34 };
+const ORDER: UnitId[] = ["golem", "gigante", "minotauro", "alabardero", "hachero", "recluta", "ahogado", "sargazo", "farera", "anclas", "nacar", "nigromante", "arquero", "arponero", "mago", "caballero", "sabueso", "aguila", "gargola", "porteador"];
 
-const canHit = (s: Squad, e: Squad): boolean => e.role !== "aire" || s.def.rng > 4 || s.role === "aire" || s.u === "piquero" || s.role === "jefe";
+const canHit = (s: Squad, e: Squad): boolean => e.role !== "aire" || s.def.rng > 4 || s.role === "aire" || s.u === "alabardero" || s.role === "jefe";
+/** Tropa que da la cara por los que tiran de lejos. */
+const covers = (r: Role): boolean => r === "linea" || r === "mole" || r === "monta" || r === "jefe";
+/** Daño extra que recibe un tirador sin defensa. */
+const PANIC_HURT = 2.4;
+/** Cuánto les dura el susto desde el último golpe. */
+const PANIC_TICKS = 60;
+/** Caídos por ahogados que se levantan de su lado. */
+const RISE = 0.5;
 const LIKES: Partial<Record<Role, Partial<Record<Role, number>>>> = {
   monta: { tiro: 16, apoyo: 13 },
   tiro: { aire: 7, monta: 4, jefe: 2 },
@@ -136,23 +156,24 @@ export class Battle {
   orders: Order[] = [];
   /** Si es verdadero, la dragona del lado 0 decide sola. */
   auto: boolean;
-  private rng: Rng;
+  fled = false;
+  /** Pánico entre los tiradores de cada lado. */
+  panic: [boolean, boolean] = [false, false];
+  private panicK: [number, number] = [-1, -1];
   private shots: Shot[] = [];
   private pend: Order[] = [];
   private wavesLeft: BattleCfg["waves"];
   private nid = 1;
-  private lost: [Army, Army] = [{}, {}];
 
   constructor(cfg: BattleCfg, auto = true) {
     this.cfg = cfg;
     this.auto = auto;
-    this.rng = new Rng(cfg.seed);
     this.wavesLeft = [...cfg.waves].sort((a, b) => a.at - b.at);
     this.wall = cfg.wall ? { side: cfg.wall.side, hp: cfg.wall.hp, max: cfg.wall.hp, dps: cfg.wall.dps, y: cfg.wall.side === 0 ? -13 : 13, cd: 10, dmg: 0 } : null;
     for (const side of [0, 1] as const) {
       this.deploy(side, cfg.sides[side].army);
       const d = cfg.sides[side].dragon;
-      if (d) this.drakes[side] = { side, s: d, hp: d.hp, en: 50, st: "vuelo", k0: 0, x: 0, y: side === 0 ? -38 : 38, dx: 0, dy: side === 0 ? 1 : -1, cd: 14, roarK: -999 };
+      if (d) this.drakes[side] = { side, s: d, hp: d.hp, en: 50, st: "vuelo", k0: 0, x: 0, y: side === 0 ? -38 : 38, dx: 0, dy: side === 0 ? 1 : -1, cd: 14, roarK: -999, spits: 0 };
     }
     this.start = [this.strength(0), this.strength(1)];
   }
@@ -170,11 +191,11 @@ export class Battle {
       const hpF = S.form === "cuna" ? 0.93 : S.form === "abanico" && melee ? 0.93 : 1;
       for (let i = 0; i < parts; i++) {
         const cnt = Math.floor(n / parts) + (i < n % parts ? 1 : 0);
-        const hp1 = u === "nacar" && this.cfg.boss ? this.cfg.boss.hp : def.hp * S.hp * hpF;
+        const hp1 = u === "nacar" && this.cfg.boss ? this.cfg.boss.hp : def.hp * S.mods.hp * hpF * (def.role === "mole" ? S.mods.mole : u === "caballero" ? S.mods.cab : 1);
         const s: Squad = {
           id: this.nid++, side, u, def, role: def.role, n0: cnt, hp1, pool: hp1 * cnt, max: hp1 * cnt,
           x: 0, y: 0, hx: 0, hy: 0, r: def.role === "jefe" ? (u === "nacar" ? 5 : 2) : Math.min(4.2, 1 + Math.sqrt(cnt) * (def.role === "mole" || def.role === "aire" ? 0.62 : 0.24)),
-          tgt: null, stun: 0, slow: 0, burn: 0, burnK: 0, buff: 0, shield: 0, cd: 4 + this.rng.int(9), luck: 1, dmg: 0, flank: def.role === "monta", fighting: false, hitK: -99, walling: false,
+          tgt: null, stun: 0, slow: 0, burn: 0, burnK: 0, buff: 0, shield: 0, cd: 4 + ((this.nid * 3) % 9), dmg: 0, touch: false, bite: 0, biter: null, flank: def.role === "monta", fighting: false, hitK: -99, walling: false,
         };
         const row = ROW[def.role];
         rows.set(row, [...(rows.get(row) ?? []), s]);
@@ -189,7 +210,7 @@ export class Battle {
         s.x = s.role === "monta" ? (i % 2 ? 13.5 : -13.5) + (i > 1 ? (i % 2 ? -4 : 4) : 0) : o * gap;
         let y = row;
         if (S.form === "cuna" && row <= 18) y += Math.abs(o) * 2.4 - 1.5;
-        if (this.wall && this.wall.side === side && s.role !== "aire") y = s.role === "tiro" || s.role === "apoyo" ? 17 + (row - 25) * 0.6 : row - 9;
+        if (this.wall && this.wall.side === side && s.role !== "aire") y = s.role === "tiro" || s.role === "apoyo" ? 17 + (row - 25) * 0.6 : s.role === "carga" ? 26 : row - 9;
         s.y = -dir * y;
         s.hx = s.x;
         s.hy = s.y;
@@ -203,7 +224,7 @@ export class Battle {
   strength(side: 0 | 1): number {
     let v = 0;
     for (const s of this.squads) if (s.side === side && s.pool > 0) v += s.pool * Math.max(1, s.def.dps);
-    if (side === 1) for (const w of this.wavesLeft) for (const u in w.army) v += (w.army[u as UnitId] ?? 0) * UNITS[u as UnitId].hp * this.cfg.sides[1].hp * Math.max(1, UNITS[u as UnitId].dps);
+    if (side === 1) for (const w of this.wavesLeft) for (const u in w.army) v += (w.army[u as UnitId] ?? 0) * UNITS[u as UnitId].hp * Math.max(1, UNITS[u as UnitId].dps);
     return v;
   }
 
@@ -213,6 +234,12 @@ export class Battle {
     const l = Math.sqrt(dx * dx + dy * dy);
     const o: Order = { k: this.k + 1, s, x: Math.fround(Math.max(-FIELD_X, Math.min(FIELD_X, x))), y: Math.fround(Math.max(-FIELD_Y, Math.min(FIELD_Y, y))), dx: Math.fround(l > 0 ? dx / l : 0), dy: Math.fround(l > 0 ? dy / l : 1) };
     this.pend.push(o);
+    return true;
+  }
+  /** Toca retirada: se pierde la batalla, pero vuelve parte de los que quedan. */
+  flee(): boolean {
+    if (this.over || this.pend.some((o) => o.s === "retira")) return false;
+    this.pend.push({ k: this.k + 1, s: "retira", x: 0, y: 0, dx: 0, dy: 1 });
     return true;
   }
   can(side: 0 | 1, s: SkillId): boolean {
@@ -228,8 +255,19 @@ export class Battle {
       this.deploy(1, this.wavesLeft.shift()!.army);
       this.ev.push({ k: "wave", n: this.cfg.waves.length - this.wavesLeft.length });
     }
-    for (const o of this.pend) if (o.k === this.k && this.cast(0, o)) this.orders.push(o);
+    for (const o of this.pend) {
+      if (o.k !== this.k) continue;
+      if (o.s === "retira") {
+        this.orders.push(o);
+        this.over = this.fled = true;
+        this.win = 1;
+        this.ev.push({ k: "end", win: 1 });
+        return;
+      }
+      if (this.cast(0, o)) this.orders.push(o);
+    }
     this.pend = this.pend.filter((o) => o.k > this.k);
+    this.fear();
     this.drakeStep(0);
     this.drakeStep(1);
     this.shotStep();
@@ -251,12 +289,6 @@ export class Battle {
     }
     return this;
   }
-  retreat(): void {
-    if (this.over) return;
-    this.over = true;
-    this.win = 1;
-    this.ev = [{ k: "end", win: 1 }];
-  }
 
   survivors(side: 0 | 1): Army {
     const out: Army = {};
@@ -277,14 +309,39 @@ export class Battle {
     const dy = a.y - b.y;
     return Math.sqrt(dx * dx + dy * dy);
   }
+  /** Quién alcanzó a los que tiran, y si queda alguien al frente que los cubra. */
+  private fear(): void {
+    for (const side of [0, 1] as const) {
+      let cover = false;
+      let hit = false;
+      for (const s of this.squads) {
+        if (s.side !== side || s.pool <= 0) continue;
+        if (covers(s.role)) cover = true;
+        if (s.role !== "tiro") continue;
+        s.touch = false;
+        for (const e of this.squads) {
+          if (e.side === side || e.pool <= 0 || e.def.rng > 4 || e.role === "carga" || e.role === "apoyo") continue;
+          if (this.dist(s, e) <= e.def.rng + (s.r + e.r) * 0.6 + 0.2) {
+            s.touch = true;
+            hit = true;
+            break;
+          }
+        }
+      }
+      if (hit && !cover) this.panicK[side] = this.k + PANIC_TICKS;
+      const p = this.k < this.panicK[side] && !cover;
+      if (p && !this.panic[side]) this.ev.push({ k: "panic", side });
+      this.panic[side] = p;
+    }
+  }
   private pickTarget(s: Squad): Squad | null {
     let best: Squad | null = null;
     let bd = 1e9;
     const like = LIKES[s.role];
     for (const e of this.squads) {
       if (e.side === s.side || e.pool <= 0 || !canHit(s, e)) continue;
-      let d = this.dist(s, e) - (like?.[e.role] ?? 0);
-      if (s.u === "tronador" && (e.role === "mole" || e.role === "jefe")) d -= 9;
+      let d = this.dist(s, e) - (like?.[e.role] ?? 0) + (e.role === "carga" ? 30 : 0);
+      if (s.u === "mago" && (e.role === "mole" || e.role === "jefe")) d -= 9;
       if (e === s.tgt) d -= 2.5;
       if (d < bd) {
         bd = d;
@@ -296,9 +353,10 @@ export class Battle {
   private mult(s: Squad, e: Squad): number {
     const S = this.cfg.sides[s.side];
     const E = this.cfg.sides[e.side];
-    let m = S.atk * (s.def.vs[e.role] ?? 1) * (1 - e.def.arm) * s.luck;
-    if (s.role === "tiro") m *= S.tiro * (S.form === "abanico" ? 1.14 : 1);
-    else if (S.form === "cuna") m *= 1.12;
+    let m = (s.def.vs[e.role] ?? 1) * (1 - e.def.arm);
+    if (s.role === "tiro") m *= S.mods.tiro * (s.u === "mago" ? S.mods.mag : 1) * (S.form === "abanico" ? 1.14 : 1);
+    else m *= S.mods.atk * (S.form === "cuna" ? 1.12 : 1);
+    if (e.role === "tiro" && (e.touch || this.panic[e.side])) m *= PANIC_HURT;
     if (s.buff > 0) m *= 1.28;
     if (E.form === "muro" && (e.role === "linea" || e.role === "mole")) m *= 0.86;
     if (this.wall && this.wall.hp > 0 && this.wall.side === e.side && s.def.rng > 4 && (e.role === "tiro" || e.role === "apoyo")) m *= 0.6;
@@ -323,13 +381,17 @@ export class Battle {
       s.stun--;
       return;
     }
-    if (this.k % 10 === s.id % 10) s.luck = this.rng.range(0.9, 1.1);
+    if (s.role === "carga") return;
+    if (s.role === "tiro" && (s.touch || this.panic[s.side])) {
+      s.fighting = s.touch;
+      return;
+    }
     if (!s.tgt || s.tgt.pool <= 0 || (this.k + s.id) % 6 === 0) s.tgt = this.pickTarget(s);
     const n = this.alive(s);
     const S = this.cfg.sides[s.side];
     const dir = s.side === 0 ? 1 : -1;
     const def = s.def;
-    const rng = def.rng * (def.rng > 4 && S.form === "abanico" ? 1.08 : 1);
+    const rng = def.rng * (def.rng > 4 ? S.mods.rng * (S.form === "abanico" ? 1.06 : 1) : 1);
 
     if (def.heal && s.cd === 0) {
       let w: Squad | null = null;
@@ -377,7 +439,12 @@ export class Battle {
           }
         } else {
           const base = n * def.dps * TICK;
-          this.hurt(t, base * this.mult(s, t));
+          const hit = base * this.mult(s, t);
+          this.hurt(t, hit);
+          if (s.u === "ahogado") {
+            t.bite += hit;
+            t.biter = s;
+          }
           if (def.splash) for (const e of this.squads) if (e !== t && e.side !== s.side && e.pool > 0 && canHit(s, e) && this.dist(e, t) < def.splash + e.r * 0.6) this.hurt(e, base * 0.4 * this.mult(s, e));
         }
       } else {
@@ -441,7 +508,7 @@ export class Battle {
         if (!s.fighting) {
           s.walling = true;
           s.fighting = true;
-          w.dmg += n * def.dps * TICK * (s.role === "mole" || s.role === "jefe" ? 1.7 : 1) * S.atk;
+          w.dmg += n * def.dps * TICK * (s.role === "mole" || s.role === "jefe" ? 1.7 : 1) * S.mods.atk;
         }
       }
     }
@@ -464,7 +531,7 @@ export class Battle {
       const t = p.to!;
       if (t.pool > 0) this.hurt(t, p.dmg);
       if (p.splash) {
-        this.ev.push({ k: "boom", x: t.x, y: t.y, r: p.splash, u: p.u === "muro" ? "tronador" : p.u });
+        this.ev.push({ k: "boom", x: t.x, y: t.y, r: p.splash, u: p.u === "muro" ? "mago" : p.u });
         for (const e of this.squads) if (e !== t && e.side !== p.side && e.pool > 0 && this.dist(e, t) < p.splash + e.r * 0.6) this.hurt(e, p.dmg * 0.4);
       }
     }
@@ -502,7 +569,7 @@ export class Battle {
   /* ------------------------------------------------------------------ dragonas */
 
   private cast(side: 0 | 1, o: Order): boolean {
-    if (!this.can(side, o.s)) return false;
+    if (o.s === "retira" || !this.can(side, o.s)) return false;
     const d = this.drakes[side]!;
     d.en -= SKILLS[o.s].cost;
     d.st = o.s;
@@ -571,7 +638,7 @@ export class Battle {
     for (const e of this.squads) {
       if (e.side === d.side || e.pool <= 0 || e.stun > 0) continue;
       if (e.role !== "tiro" && e.role !== "aire" && !(e.role === "jefe" && e.def.rng > 4)) continue;
-      if (this.dist(e, d) < e.def.rng + 3) d.hp -= this.alive(e) * (e.u === "nacar" && this.cfg.boss ? this.cfg.boss.dps * 0.5 : e.def.dps) * secs * 0.45 * this.cfg.sides[e.side].atk;
+      if (this.dist(e, d) < e.def.rng + 3) d.hp -= this.alive(e) * (e.u === "nacar" && this.cfg.boss ? this.cfg.boss.dps * 0.5 : e.def.dps) * secs * 0.45 * (e.role === "tiro" ? this.cfg.sides[e.side].mods.tiro : 1);
     }
     if (this.wall && this.wall.side !== d.side && this.wall.hp > 0) d.hp -= this.wall.dps * secs;
   }
@@ -623,7 +690,8 @@ export class Battle {
   }
   private spit(d: Drake): void {
     const foe = this.drakes[d.side === 0 ? 1 : 0];
-    if (foe && foe.st !== "fuera" && this.rng.next() < 0.45) {
+    d.spits++;
+    if (foe && foe.st !== "fuera" && d.spits % 2 === 0) {
       this.shots.push({ at: this.k + 9, side: d.side, to: null, drake: true, dmg: d.s.atk * 0.8, splash: 0, u: "dragon" });
       this.ev.push({ k: "shot", a: -1, b: -1, u: "dragon", side: d.side, ticks: 9 });
       return;
@@ -648,8 +716,10 @@ export class Battle {
     const foes = this.squads.filter((e) => e.side !== d.side && e.pool > 0);
     if (!foes.length) return;
     const dy = d.side === 0 ? 1 : -1;
+    // las del jugador entran por la misma puerta que sus órdenes, para que el servidor las repita igual
     const go = (s: SkillId, x: number, y: number, dx: number, ddy: number): void => {
-      this.cast(d.side, { k: this.k, s, x, y, dx, dy: ddy });
+      if (d.side === 0) this.order(s, x, y, dx, ddy);
+      else this.cast(1, { k: this.k, s, x, y, dx, dy: ddy });
     };
     if (this.can(d.side, "picado") && d.hp > d.s.hpMax * 0.45) {
       const big = foes.find((e) => (e.role === "jefe" || e.role === "mole") && e.pool > d.s.atk * 4);
@@ -693,6 +763,7 @@ export class Battle {
     for (const s of sq) {
       if (s.pool <= 0) {
         s.dmg = 0;
+        s.bite = 0;
         continue;
       }
       if (s.dmg > 0) {
@@ -704,11 +775,22 @@ export class Battle {
           d -= a;
         }
         if (s.u === "nacar") this.bossDmg += Math.min(d, s.pool);
+        const was = s.bite > 0 ? this.alive(s) : 0;
         s.pool -= d;
+        if (s.bite > 0 && s.biter && s.biter.pool > 0 && s.role !== "mole" && s.role !== "jefe" && s.role !== "aire") {
+          const n = (was - this.alive(s)) * Math.min(1, s.bite / d) * RISE;
+          if (n > 0) {
+            const b = s.biter;
+            b.pool += n * b.hp1;
+            if (b.pool > b.max) b.max = b.pool;
+            this.ev.push({ k: "rise", id: b.id, n, x: s.x, y: s.y });
+          }
+        }
         const dk = this.drakes[s.side === 0 ? 1 : 0];
         if (dk && dk.st !== "fuera") dk.en = Math.min(100, dk.en + (d / Math.max(1, s.max)) * 9);
         if (s.pool <= 0) s.pool = 0;
       }
+      s.bite = 0;
     }
     for (let i = 0; i < sq.length; i++) {
       const a = sq[i]!;
@@ -740,7 +822,7 @@ export class Battle {
     let a = false;
     let b = this.wavesLeft.length > 0;
     for (const s of this.squads) {
-      if (s.pool <= 0) continue;
+      if (s.pool <= 0 || s.role === "carga") continue;
       if (s.side === 0) a = true;
       else b = true;
     }
@@ -751,24 +833,22 @@ export class Battle {
   }
 }
 
-export interface Forecast { win: number; loss: number; secs: number }
-/** Prueba la batalla varias veces con la dragona en automático. */
-export function forecast(cfg: BattleCfg, runs = 3): Forecast {
-  let win = 0;
-  let loss = 0;
-  let secs = 0;
+export interface Forecast { win: boolean; loss: number; dead: Army; secs: number; drake: number }
+/** Lo que pasará si la dragona pelea sola. Como no hay azar, es exacto. */
+export function forecast(cfg: BattleCfg): Forecast {
+  const b = new Battle(cfg, true).run();
+  const left = b.survivors(0);
+  const dead: Army = {};
   let total = 0;
-  for (const u in cfg.sides[0].army) total += (cfg.sides[0].army[u as UnitId] ?? 0) * UNITS[u as UnitId].hp;
-  for (let i = 0; i < runs; i++) {
-    const b = new Battle({ ...cfg, seed: (cfg.seed + i * 7919) >>> 0 }, true).run();
-    if (b.win === 0) win++;
-    let left = 0;
-    const s = b.survivors(0);
-    for (const u in s) left += (s[u as UnitId] ?? 0) * UNITS[u as UnitId].hp;
-    loss += 1 - left / Math.max(1, total);
-    secs += b.k * TICK;
+  let lost = 0;
+  for (const u in cfg.sides[0].army) {
+    const n = cfg.sides[0].army[u as UnitId] ?? 0;
+    const d = b.win === 0 ? n - (left[u as UnitId] ?? 0) : n;
+    if (d > 0) dead[u as UnitId] = d;
+    total += n * UNITS[u as UnitId].hp;
+    lost += d * UNITS[u as UnitId].hp;
   }
-  return { win: win / runs, loss: loss / runs, secs: secs / runs };
+  return { win: b.win === 0, loss: total ? lost / total : 0, dead, secs: b.k * TICK, drake: b.drakeHp(0) };
 }
 /** Valida las órdenes que manda un navegador antes de repetir la batalla. */
 export function cleanOrders(raw: unknown): Order[] {
@@ -778,7 +858,7 @@ export function cleanOrders(raw: unknown): Order[] {
   for (const o of raw.slice(0, 200)) {
     if (!o || typeof o !== "object") continue;
     const { k, s, x, y, dx, dy } = o as Order;
-    if (!Number.isInteger(k) || k <= last || k > 6000 || !(s in SKILLS)) continue;
+    if (!Number.isInteger(k) || k <= last || k > 6000 || !(s in SKILLS || s === "retira")) continue;
     if (![x, y, dx, dy].every((v) => typeof v === "number" && Number.isFinite(v))) continue;
     if (Math.abs(x) > FIELD_X || Math.abs(y) > FIELD_Y || dx * dx + dy * dy > 1.02) continue;
     out.push({ k, s, x, y, dx, dy });

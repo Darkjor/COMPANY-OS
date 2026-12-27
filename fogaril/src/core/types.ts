@@ -1,22 +1,25 @@
-export type Res = "viv" | "mad" | "pie";
+/** Recursos: comida, madera, piedra y hierro. Las ascuas se ganan jugando y aceleran esperas. */
+export type Res = "com" | "mad" | "pie" | "hie";
 export type Coin = Res | "asc";
 export type Bag = Record<Coin, number>;
 export type Cost = Partial<Bag>;
 
 export type BuildingId =
-  | "nido" | "hogar" | "bancal" | "serreria" | "cantera" | "caserio"
-  | "patio" | "saberes" | "alhondiga" | "cura" | "atalaya" | "baluarte";
-export type TroopId = "peon" | "hondero" | "piquero" | "cabrero" | "farolero" | "tronador" | "coloso" | "quebranta";
-export type FoeId = "errante" | "arponero" | "lebrel" | "quillero" | "campanera" | "alcaravan" | "varado" | "sargazo" | "farera" | "anclas" | "nacar";
+  | "nido" | "fortaleza" | "granja" | "aserradero" | "cantera" | "mina" | "casas"
+  | "cuartel" | "academia" | "almacen" | "enfermeria" | "atalaya" | "muralla";
+export type TroopId = "porteador" | "recluta" | "arquero" | "alabardero" | "caballero" | "mago" | "minotauro" | "golem" | "aguila";
+export type FoeId = "ahogado" | "arponero" | "sabueso" | "hachero" | "nigromante" | "gargola" | "gigante" | "sargazo" | "farera" | "anclas" | "nacar";
 export type UnitId = TroopId | FoeId;
 export type Army = Partial<Record<UnitId, number>>;
 export type KnowId =
-  | "bancales" | "sierras" | "vetas" | "andamios" | "despensa" | "disciplina"
-  | "temple" | "corazas" | "punteria" | "herraduras" | "vendajes" | "arrullo" | "fuelle" | "escamas";
+  | "agricultura" | "tala" | "canteria" | "forja" | "arquitectura" | "despensa"
+  | "disciplina" | "armas" | "arqueria" | "alcance" | "armadura" | "marcha" | "medicina" | "equitacion"
+  | "arcano" | "runas" | "cetreria"
+  | "arrullo" | "fuelle" | "escama";
 export type LineId = "brasa" | "basalto" | "tormenta";
 export type FormId = "muro" | "cuna" | "abanico";
 
-export interface BuildJob { p: number; b: BuildingId; l: number; t0: number; t1: number }
+export interface BuildJob { b: BuildingId; l: number; t0: number; t1: number }
 /** Tanda de tropa: salen de una en una cada `per` ms. */
 export interface TrainJob { u: TroopId; n: number; got: number; t0: number; per: number }
 export interface StudyJob { id: KnowId; l: number; t0: number; t1: number }
@@ -32,13 +35,16 @@ export interface Dragon {
   hp: number;
   /** Fuera de casa, en una marcha. */
   out: boolean;
-  /** Escamas ganadas contra Nácar. */
-  esc: number;
+  /** Desde cuándo puede volver a comer. */
+  hungry: number;
+  /** Perlas ganadas contra Nácar: cada una da un poco de fuerza para siempre. */
+  pearls: number;
 }
 
 export interface Counters {
-  camp: number; campL: number; beacon: number; train: number; feed: number; study: number;
+  camp: number; campL: number; beacon: number; train: number; archer: number; feed: number; study: number;
   direct: number; skill: number; ruin: number; hold: number; pvp: number; scout: number; boss: number; tide: number; send: number;
+  loot: number; kill: number;
 }
 
 /** Fogaril en poder de la ciudad: q, r, recurso y nivel. */
@@ -50,8 +56,8 @@ export interface City {
   t: number;
   born: number;
   bag: Bag;
-  /** Índice de parcela → [edificio, nivel]. La 0 es el Nido y la 1 el Hogar. */
-  plots: [BuildingId | null, number][];
+  /** Nivel de cada edificio; 0 es sin construir. */
+  b: Record<BuildingId, number>;
   builds: BuildJob[];
   troops: Army;
   hurt: Army;
@@ -78,26 +84,26 @@ export interface City {
 export type CityCmd =
   | { t: "hatch"; name: string }
   | { t: "dragonName"; name: string }
-  | { t: "build"; p: number; b: BuildingId }
-  | { t: "up"; p: number }
-  | { t: "raze"; p: number }
+  | { t: "build"; b: BuildingId }
   | { t: "rush"; k: "build" | "train" | "study" | "heal"; i: number }
+  | { t: "stop"; k: "build" | "train" | "study"; i: number }
   | { t: "train"; u: TroopId; n: number }
   | { t: "dismiss"; u: TroopId; n: number }
   | { t: "heal" }
   | { t: "study"; id: KnowId }
-  | { t: "feed"; n: number }
+  | { t: "feed" }
   | { t: "line"; id: LineId }
   | { t: "quest" }
   | { t: "daily"; i: number }
   | { t: "hide"; on: boolean };
 
 export type CityEvent =
-  | { k: "built"; b: BuildingId; l: number; p: number }
+  | { k: "built"; b: BuildingId; l: number }
   | { k: "trained"; u: TroopId; n: number }
   | { k: "studied"; id: KnowId; l: number }
   | { k: "healed"; n: number }
-  | { k: "dragonUp"; l: number };
+  | { k: "dragonUp"; l: number }
+  | { k: "got"; bag: Cost };
 
 /** Error con mensaje para el jugador. */
 export class GameError extends Error {}
