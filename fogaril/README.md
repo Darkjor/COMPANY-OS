@@ -77,7 +77,7 @@ Es más o menos 1 MB por hora de juego de cada persona. Con 5 GB al mes, el plan
 
 ## Cuidarlo ya publicado
 
-- **Respaldo:** `pg_dump "$DATABASE_URL" -n fogaril -Fc -f fogaril.dump` (con la conexión directa, puerto 5432) y `pg_restore -d "$DATABASE_URL" fogaril.dump` para volver. Una vez al día basta.
+- **Respaldo:** `node tools/respaldo.ts guarda` baja todo a un archivo comprimido en `respaldos/` (con el juego andando), `revisa <archivo>` dice si está completo y `regresa <archivo>` lo mete en una base vacía. El plan gratis de Supabase no hace copias, así que hay que correrlo seguido: una vez al día basta. El de pago guarda siete días por su cuenta ([Supabase](https://supabase.com/docs/guides/platform/backups)). El archivo trae los datos de la gente: nunca va en el repo.
 - **Vigilarlo:** `GET /api` contesta 200 si el servidor y la base están bien, y 503 si la base no responde. Un monitor gratuito que la visite cada cinco minutos avisa por correo si algo se cae.
 - **Cómo va:** `node tools/modera.ts gente` dice cuánta gente hay, cuánta vuelve al día 1, 3, 7, 14 y 30, hasta qué Fortaleza llega y cuánto pesa la base. Solo números, sin nombres.
 - **Fallas:** si algo truena en el navegador de alguien, el juego lo anota sin decir de quién. `node tools/modera.ts fallos` las junta y las ordena.

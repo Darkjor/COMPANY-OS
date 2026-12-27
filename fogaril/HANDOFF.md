@@ -56,6 +56,8 @@ Actualizado el 27 de diciembre de 2026.
 - Ciudades dormidas, aviso de versión nueva, reporte de fallas del navegador y `GET /api` para vigilar: están en «Cuidarlo ya publicado», en el README.
 - La base trabaja la mitad: lo que se lee junto viaja en una sola consulta (`over` en `pg.ts`), `Find.pick` trae solo lo que se usa, la charla manda solo lo nuevo y con todo quieto se pregunta cada 25 s y no cada 15. Los números están en el README.
 - Encabezados de seguridad escritos una sola vez en `vercel.json`; `node.ts` los lee de ahí.
+- Copia de seguridad del juego entero con `tools/respaldo.ts` (se prueba sobre Postgres en `tests/respaldo.check.ts`).
+- Tope de 160 MB a lo que ocupan las imágenes en la tarjeta gráfica (`ROOM` en `gl.ts`): se suelta lo que nadie ha dibujado en 12 segundos. `g.img(url)` se pide en cada cuadro y no se guarda.
 
 - Jugar con amistades: «Invitar» da un enlace que lleva al mismo mundo y pone tu Cordada hasta arriba de la lista. En Buscar hay «Alguien», para ir a la ciudad de una persona por su nombre, y se llega igual desde la clasificación, la charla y la lista de la Cordada.
 - Quien presta tropa recibe su informe con quién cayó y la repetición; antes la pelea pasaba y nadie le avisaba. También se entera quien tiene un fogaril cuando quieren quitárselo, gane o pierda. El informe de quien defiende separa lo suyo de lo prestado, y en Ejército sale «Vinieron a ayudarte».
