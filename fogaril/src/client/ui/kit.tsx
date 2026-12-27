@@ -6,7 +6,7 @@ import { COIN_NAME, ROLE_NAME, rushCost, UNITS, type Role } from "../../core/dat
 import type { Army, Bag, Coin, Cost, UnitId } from "../../core/types.ts";
 import { app } from "../app.ts";
 import { ART, coinArt, portrait, sheetOf, url } from "../art.ts";
-import { stage } from "../stage.ts";
+import { roomy, stage } from "../stage.ts";
 import { Icon, type IconName } from "./icons.tsx";
 import { nav } from "./nav.ts";
 
@@ -114,7 +114,7 @@ export function Sheet(p: { title: string; lvl?: string | undefined; art?: string
     const fit = (): void => {
       const w = innerWidth;
       const r = n.getBoundingClientRect();
-      if (w >= 860) stage.setPad([100, w - r.left + 16, 90, 0], [0, 0]);
+      if (roomy()) stage.setPad([100, w - r.left + 16, 90, 0], [0, 0]);
       else if (innerHeight <= 480) stage.setPad([60, w - r.left, 0, 0], [w - r.left, 0]);
       else stage.setPad([76, 0, r.height, 0], [0, r.height - 20]);
     };

@@ -4,7 +4,7 @@ import { UNITS, type SkillId } from "../../core/data.ts";
 import { Rng } from "../../core/rng.ts";
 import type { LineId, UnitId } from "../../core/types.ts";
 import { ART, dragonArt, drawFlight, drawUnit, url } from "../art.ts";
-import type { Color, GL, Tex } from "../gl.ts";
+import type { Color, GL } from "../gl.ts";
 import { View, type Scene } from "../stage.ts";
 import { flame, Fx, rnd } from "./fx.ts";
 
@@ -22,7 +22,7 @@ interface Fig {
   ph: number; atk: number; per: number; row: number; flip: boolean; turn: number; dead: boolean; jx: number; jy: number; late: number;
 }
 interface Unit { s: Squad; px: number; py: number; f: Fig[]; max: number; last: number }
-interface Corpse { x: number; y: number; u: UnitId; row: number; flip: boolean; t: number; k: number }
+interface Corpse { x: number; y: number; u: UnitId; row: number; flip: boolean; t: number; k: number; dye: number }
 interface Arrow { x0: number; y0: number; x1: number; y1: number; t: number; dur: number; h: number; u: string; seed: number; s: number }
 interface Decal { x: number; y: number; r: number; t: number; line: LineId | null; hot: number; seed: number; /** Deja tizne además de fuego. */ mark: boolean }
 interface Bolt { p: [number, number][]; t: number }
@@ -87,7 +87,6 @@ export class BattleScene implements Scene {
   private corpses: Corpse[] = [];
   private arrows: Arrow[] = [];
   private decals: Decal[] = [];
-  private soot: Tex | null = null;
   private bolts: Bolt[] = [];
   private pops: Pop[] = [];
   private rings: { x: number; y: number; r: number; t: number; dur: number; c: Color }[] = [];
@@ -192,13 +191,17 @@ export class BattleScene implements Scene {
   private fall(u: Unit, f: Fig): void {
     f.dead = true;
     if (u.s.u === "nacar") return;
-    this.corpses.push({ x: f.x, y: f.y, u: u.s.u, row: f.row, flip: f.flip, t: this.t, k: u.s.role === "mole" || u.s.role === "jefe" ? 9 : 5 });
+    this.corpses.push({ x: f.x, y: f.y, u: u.s.u, row: f.row, flip: f.flip, t: this.t, k: u.s.role === "mole" || u.s.role === "jefe" ? 9 : 5, dye: this.dye(u) });
     if (this.corpses.length > 260) this.corpses.shift();
     const cold = u.s.side === 1 && u.s.u !== "recluta" && !(u.s.u in ART.uni && this.isOurs(u.s.u));
     for (let i = 0; i < 2; i++) this.fx.put({ x: f.x + rnd(-0.4, 0.4), y: f.y, z: rnd(0.3, 1.4), vx: rnd(-1, 1), vy: rnd(-1, 1), vz: rnd(0.4, 2), life: rnd(0.5, 1.1), s0: 0.8, s1: 2.6, c0: cold ? [0.42, 0.62, 0.56] : [0.62, 0.55, 0.5], a: 0.4, drag: 2 });
   }
   private isOurs(u: UnitId): boolean {
     return "cost" in UNITS[u];
+  }
+  /** Contra otro señorío los dos bandos traen la misma gente: la del rival cambia de tela. */
+  private dye(u: Unit): number {
+    return u.s.side === 1 && this.isOurs(u.s.u) ? 1 : 0;
   }
   private glowUp(x: number, y: number): void {
     for (let i = 0; i < 6; i++) this.fx.put({ x: x + rnd(-0.6, 0.6), y: y + rnd(-0.4, 0.4), z: 0, vz: rnd(2, 5), life: rnd(0.5, 1), s0: 0.9, s1: 0, c0: [0.5, 1, 0.8], c1: [0.05, 0.6, 0.45], add: 1, tex: "glow" });
@@ -477,10 +480,12 @@ export class BattleScene implements Scene {
     this.ground(g);
     this.wall(g, false);
     this.bodies(g, dt);
+    // la sombra cae sobre el suelo, debajo del fuego; la dragona se pinta al final, encima de todo
+    const up = this.fliers(g, dt);
     this.fx.draw(g, this.at);
     this.shots(g);
     this.flashes(g);
-    this.fliers(g, dt);
+    for (const draw of up) draw();
     this.target(g);
     this.words(g);
     if (this.place === "garganta" || this.place === "campamento") g.mist(this.t * 1.2, [0.42, 0.56, 0.56], [0.2, 0.28, 0.3], [], this.place === "garganta" ? 0.42 : 0.26, 0.55);
@@ -488,15 +493,16 @@ export class BattleScene implements Scene {
   private ground(g: GL): void {
     const v = this.view;
     const need = Math.max(1, (Math.max(v.ox, v.W - v.ox) * 2) / v.z / 104, (Math.max(v.oy, v.H - v.oy) * 2) / v.z / (104 * SQ));
-    g.draw(g.img(url(`campo/${this.place}`)), 0, 0, 104 * need, 104 * SQ * need);
+    // la puerta tiene camino y muralla: acostada usa su propia vista, con la ciudad a la izquierda
+    const lying = `${this.place}_l`;
+    g.draw(g.img(url(`campo/${this.wide && ART.campo.includes(lying) ? lying : this.place}`)), 0, 0, 104 * need, 104 * SQ * need);
     for (const d of this.decals) {
       const age = this.t - d.t;
       const [x, y] = this.at(d.x, d.y);
       const gone = Math.max(0, 1 - Math.max(0, age - 16) / 8);
       // un solo tizne por soplo: si cada llama deja el suyo, se enciman y queda una mancha negra
       if (d.mark) {
-        this.soot ??= g.make(256, sootOf);
-        g.draw(this.soot, x, y, d.r * 3.1, d.r * 3.1 * SQ, 0, 0, 1, 1, 0.6 * gone * Math.min(1, age * 2.5), null, 0, d.seed);
+        g.draw(g.keep("tizne", 256, sootOf), x, y, d.r * 3.1, d.r * 3.1 * SQ, 0, 0, 1, 1, 0.6 * gone * Math.min(1, age * 2.5), null, 0, d.seed);
       }
       const h = 1 - age / d.hot;
       if (h > 0) {
@@ -520,7 +526,7 @@ export class BattleScene implements Scene {
       const [x, y] = this.at(c.x, c.y);
       const a = age > c.k ? 1 - (age - c.k) / 2.5 : 1;
       g.draw(g.soft, x, y, 1.9, 0.9, 0, 0, 1, 1, 0.3 * a, [0.05, 0.03, 0.05]);
-      drawUnit(g, c.u, 7, c.row, x, y, BIG, c.flip, a * 0.92, [0.82, 0.8, 0.84]);
+      drawUnit(g, c.u, 7, c.row, x, y, BIG, c.flip, a * 0.92, c.dye ? [0.72, 0.82, 0.86] : [0.82, 0.8, 0.84], 0, c.dye);
     }
   }
   private wall(g: GL, _front: boolean): void {
@@ -570,6 +576,9 @@ export class BattleScene implements Scene {
       const sy = lerp(u.py, s.y, k);
       const t = s.tgt && s.tgt.pool > 0 ? s.tgt : null;
       const melee = s.fighting && s.def.rng <= 4 && t;
+      // de qué lado del muro está la escuadra; solo quien lo defiende sale y entra por la puerta
+      const w = this.b.wall;
+      const stop = w && w.hp > 0 && s.role !== "aire" && (w.side !== s.side || Math.abs(sy - w.y) > s.r + 2) ? { y: w.y, dir: sy < w.y ? 1 : -1, gap: this.wide ? 3.2 : 1.5 } : null;
       const wob = s.stun > 0;
       for (const f of u.f) {
         if (f.dead) continue;
@@ -581,6 +590,8 @@ export class BattleScene implements Scene {
           gx = lerp(gx, t.x + f.ox * 0.75 + f.jx, m);
           gy = lerp(gy, t.y - f.oy * 0.3 + f.jy, m);
         }
+        // con el muro en pie nadie lo atraviesa: la tropa se amontona a su lado
+        if (stop && (gy - stop.y) * stop.dir > -stop.gap) gy = stop.y - stop.dir * (stop.gap + f.late * 1.7);
         const dx = gx - f.x;
         const dy = gy - f.y;
         const d = Math.hypot(dx, dy);
@@ -652,9 +663,11 @@ export class BattleScene implements Scene {
     else if (s.stun > 0) col = [1.12, 1.12, 1.3];
     else if (this.b.k - s.hitK < 2 && f.late > 0.72) col = [1.35, 1.2, 1.15];
     else if (s.buff > 0) col = [1.14, 1.08, 0.94];
+    const dye = this.dye(u);
+    if (dye && !col) col = [0.86, 1, 1.05];
     const lift = s.role === "aire" ? 2.6 + Math.sin(this.t * 4 + f.late * 6) * 0.3 : 0;
     const shy = this.b.panic[s.side] && s.role === "tiro" ? Math.sin(this.t * 30 + f.late * 9) * 0.1 : 0;
-    drawUnit(g, s.u, fr, f.row, x + shy, y - lift, BIG * (s.role === "jefe" ? 1.25 : 1), f.flip, 1, col);
+    drawUnit(g, s.u, fr, f.row, x + shy, y - lift, BIG * (s.role === "jefe" ? 1.25 : 1), f.flip, 1, col, 0, dye);
     if (s.burnK > 0 && f.late < 0.4 && Math.random() < 0.2) this.fx.put({ x: f.x, y: f.y, z: rnd(0.5, 2), vz: rnd(2, 4), life: rnd(0.3, 0.6), s0: 1.2, s1: 0.2, c0: [1, 0.7, 0.3], c1: [0.9, 0.2, 0.05], add: 0.9 });
   }
   private shots(g: GL): void {
@@ -738,14 +751,18 @@ export class BattleScene implements Scene {
 
   /* --------------------------------------------------------------------- dragonas */
 
-  private fliers(g: GL, dt: number): void {
+  /** Mueve a las dragonas, pinta su sombra y devuelve con qué pintarlas a ellas. */
+  private fliers(g: GL, dt: number): (() => void)[] {
+    const out: (() => void)[] = [];
     for (const i of [1, 0] as const) {
       const d = this.b.drakes[i];
       const w = this.wings[i];
-      if (d && w) this.flier(g, dt, i, d, w);
+      const draw = d && w ? this.flier(g, dt, i, d, w) : null;
+      if (draw) out.push(draw);
     }
+    return out;
   }
-  private flier(g: GL, dt: number, side: 0 | 1, d: Drake, w: Wing): void {
+  private flier(g: GL, dt: number, side: 0 | 1, d: Drake, w: Wing): (() => void) | null {
     const f = side ? -1 : 1;
     const t = this.t;
     const hx = Math.sin(t * 0.42 + side * 2) * 9;
@@ -756,7 +773,7 @@ export class BattleScene implements Scene {
     let turn = false;
     if (w.gone) {
       const k = (t - w.gone) / 2.4;
-      if (k > 1) return;
+      if (k > 1) return null;
       w.x += dt * 9 * (w.x >= 0 ? 1 : -1);
       w.y -= f * dt * 15;
       w.z += dt * 7;
@@ -869,8 +886,8 @@ export class BattleScene implements Scene {
     const [sx, sy] = this.at(w.x, w.y, w.z);
     drawFlight(g, art, w.ph, dir, gx + 1.2, gy + 0.8, 0.86, 0.34 * alpha, [0.03, 0.02, 0.05], rot);
     const roar = w.kind === "rugido" && t - w.a0 < 1.2;
-    drawFlight(g, art, w.ph, dir, sx, sy, sc, alpha, roar ? [1.25, 1.12, 1.0] : d.hp < d.s.hpMax * 0.3 ? [0.86, 0.8, 0.84] : null, rot);
     if (d.hp < d.s.hpMax * 0.35 && !w.gone && Math.random() < dt * 9) this.fx.put({ x: w.x + rnd(-2, 2), y: w.y, z: w.z, life: rnd(0.8, 1.6), vz: 1, s0: 1.2, s1: 3.6, c0: [0.25, 0.21, 0.24], a: 0.4 });
+    return () => drawFlight(g, art, w.ph, dir, sx, sy, sc, alpha, roar ? [1.25, 1.12, 1.0] : d.hp < d.s.hpMax * 0.3 ? [0.86, 0.8, 0.84] : null, rot);
   }
 
   /* ------------------------------------------------------------------------ apuntar */

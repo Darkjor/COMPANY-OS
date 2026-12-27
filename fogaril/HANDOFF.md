@@ -9,10 +9,11 @@ Actualizado el 27 de diciembre de 2026.
 - Quién le gana a quién (`src/core/contras.ts`): sale en el Cuartel, en cada sitio del mapa, al armar un ejército y en el libro de Yesca. `tests/contras.check.ts` lo comprueba peleando: si cambias un número de una unidad y alguna promesa deja de cumplirse, la prueba truena.
 - El libro de Yesca (`src/core/libro.ts`, pantalla `src/client/ui/libro.tsx`): la historia por páginas que se abren jugando, las criaturas y la tropa.
 - Pruebas en verde con `npm run revisa`; las del servidor también corren sobre Postgres 16 con `DATABASE_URL`.
+- `npm run navegador` juega la primera sesión en Chromium de verdad (teléfono, teléfono acostado, tableta y computadora) hasta ganar la primera batalla, y recorre todas las hojas y el mapa. Truena si hay un error en consola, un botón tapado o fuera de la pantalla, o un texto cortado. Córrelo antes de publicar: las pruebas normales usan un lienzo de mentiras y no ven lo que se dibuja.
 
 ## Qué falta
 
-1. **Medir en teléfonos de verdad.** Las pantallas ya se revisaron en Chromium a 390×844 y 1440×900 con una partida nueva y una avanzada. Falta un teléfono modesto en la mano y Safari.
+1. **Medir en teléfonos de verdad.** Las pantallas ya se revisaron en Chromium a 390×844, 844×390, 820×1180 y 1440×900. Falta un teléfono modesto en la mano y Safari.
 2. **Dibujos.** El juego ya los espera y mientras usa un sustituto:
    - `ret/`: retratos de todas las tropas y enemigos menos arquero y recluta (usa la figura del campo).
    - `uni/golem`: usa la del gigante en gris.
@@ -38,6 +39,11 @@ Actualizado el 27 de diciembre de 2026.
 
 ## Cambios recientes
 
+- En las batallas contra gente, la tela del rival sale en cardenillo y azul (el tinte vive en el sombreador de `gl.ts`, parámetro `dye`). Con el muro en pie, la tropa se amontona a su lado y ya no lo atraviesa.
+- En pantallas anchas la batalla de la puerta corre de izquierda a derecha, con su propio campo (`campo/puerta_l`). Cualquier campo puede tener su versión `_l`.
+- Teléfono acostado: portada en dos columnas, hojas a la derecha y avisos que no tapan el texto. Lo decide `roomy()` en `stage.ts`, no solo el ancho.
+- Si el teléfono le quita el lienzo al juego, la escena se rehace sola. Si un aparato no alcanza, baja la nitidez, y en Ajustes hay «Ahorrar batería».
+- Apurar o detener una obra dice cuál es, no su lugar en la fila: antes, si algo terminaba justo al tocarlo, salía un error o se cobraba la siguiente.
 - Se vio en un navegador de verdad por primera vez y salió esto, ya corregido: la ciudad quedaba tapada por el velo de Bruma (el sombreador lo pintaba opaco); en computadora las hojas largas dejaban el botón fuera de la pantalla; las cifras de recursos no cabían en el teléfono; y la hoja de Nácar leía al revés los intentos (el servidor manda los que quedan), así que nadie podía pelear con ella.
 - Balance: las alabardas escoltan a los arqueros y bajan lo que vuela, el cuerpo a cuerpo alcanza a medias a lo que vuela, y el fuego de los magos derrite minotauros, gólems y gigantes. Antes un jinete de águila limpiaba campamentos enteros sin que lo tocaran y nadie le ganaba al minotauro.
 - La dragona ya no puede ir sola: esa pelea se perdía en el acto.

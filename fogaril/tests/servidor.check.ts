@@ -245,7 +245,7 @@ describe("fogariles y Cordadas", () => {
     expect(b.s.cor!.id).toBe(a.s.cor!.id);
     await a.cmd({ t: "build", b: "granja" });
     const t1 = a.s.city.builds[0]!.t1;
-    expect((await a.do("corAsk", { i: 0 })).err).toBeUndefined();
+    expect((await a.do("corAsk", { b: "granja" })).err).toBeUndefined();
     expect((await b.do("corHelp")).helped).toBe(1);
     await a.do("sync");
     expect(a.s.city.builds[0]!.t1).toBeLessThanOrEqual(t1 - MIN);

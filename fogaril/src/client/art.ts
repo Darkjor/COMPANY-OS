@@ -42,8 +42,8 @@ export const coinArt = (c: Coin): string => url(`ico/${c}`);
 const LEND: Partial<Record<UnitId, UnitId>> = { golem: "gigante" };
 export const sheetOf = (u: UnitId): UnitId => (ART.uni[u] ? u : LEND[u] ?? u);
 const COS = 0.788;
-/** Dibuja una figura con los pies en (x, y). row: 0 de espaldas, 1 de lado, 2 de frente. k: tamaño de un metro. */
-export function drawUnit(g: GL, u: UnitId, frame: number, row: number, x: number, y: number, k: number, flip = false, a = 1, col: Color | null = null, add = 0): void {
+/** Dibuja una figura con los pies en (x, y). row: 0 de espaldas, 1 de lado, 2 de frente. k: tamaño de un metro. dye: 1 si es tropa del rival. */
+export function drawUnit(g: GL, u: UnitId, frame: number, row: number, x: number, y: number, k: number, flip = false, a = 1, col: Color | null = null, add = 0, dye = 0): void {
   const v = sheetOf(u);
   const m = ART.uni[v];
   if (!m) return;
@@ -55,7 +55,7 @@ export function drawUnit(g: GL, u: UnitId, frame: number, row: number, x: number
   const f = 0.5 / (m.c * 3);
   const u0 = frame / 8 + e;
   const u1 = (frame + 1) / 8 - e;
-  g.draw(t, x, y - m.z * COS * k, w, w, flip ? u1 : u0, row / 3 + f, flip ? u0 : u1, (row + 1) / 3 - f, a, col, add);
+  g.draw(t, x, y - m.z * COS * k, w, w, flip ? u1 : u0, row / 3 + f, flip ? u0 : u1, (row + 1) / 3 - f, a, col, add, 0, 0, dye);
 }
 /** Dragona en vuelo. dir: 0 hacia arriba, 1 a la derecha, 2 hacia abajo, 3 a la izquierda. ph: aleteo de 0 a 1. */
 export function drawFlight(g: GL, v: string, ph: number, dir: number, x: number, y: number, k: number, a = 1, col: Color | null = null, rot = 0): void {

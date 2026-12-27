@@ -8,6 +8,7 @@ import type { BuildingId, Res } from "../../core/types.ts";
 import { app } from "../app.ts";
 import { ART, dragonArt, url } from "../art.ts";
 import { snd } from "../audio/sound.ts";
+import { roomy } from "../stage.ts";
 import { Icon, type IconName } from "./icons.tsx";
 import { bg, CoinPic, Costs, dur, fmt, full, HexBase } from "./kit.tsx";
 import { newPages } from "./libro.tsx";
@@ -196,7 +197,7 @@ export function Signs({ h }: { h: Hint | null }) {
       if (n) {
         n.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
         // debajo de la barra no se leen ni se pueden tocar
-        const mid = nav.panel && innerWidth >= 860 ? (innerWidth - 446) / 2 : innerWidth / 2;
+        const mid = nav.panel && roomy() ? (innerWidth - 446) / 2 : innerWidth / 2;
         n.classList.toggle("tapado", y < 42 || (y > innerHeight - 100 && Math.abs(x - mid) < 290));
       }
       const f = z < 0.44;

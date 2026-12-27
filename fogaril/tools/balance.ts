@@ -144,10 +144,10 @@ function think(): void {
     if (n > 0) act({ t: "train", u, n });
   }
   // ascuas para esperas cortas
-  c.builds.forEach((j, i) => {
+  for (const j of [...c.builds]) {
     const cost = rushCost(j.t1 - now);
-    if (cost && cost <= Math.max(3, c.bag.asc * 0.05)) act({ t: "rush", k: "build", i });
-  });
+    if (cost && cost <= Math.max(3, c.bag.asc * 0.05)) act({ t: "rush", k: "build", b: j.b });
+  }
   if (q?.goal.k === "tide" || (c.b.muralla > 0 && c.tide.next <= now)) {
     if (c.tide.next <= now && !out.length) {
       const n = c.tide.best + 1;

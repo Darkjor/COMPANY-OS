@@ -18,6 +18,7 @@ npm start          # construye y abre el juego en http://localhost:8787
 | `npm run dev` | Interfaz con recarga; pide la API a `localhost:8787` |
 | `npm run server` | Servidor. Sin `DATABASE_URL` guarda en memoria; con `DATA_FILE=mundo.json`, en un archivo |
 | `npm run revisa` | Tipos, función al día y todas las pruebas |
+| `npm run navegador` | Abre el juego en Chromium a cuatro tamaños, juega la primera sesión, recorre las hojas y avisa de errores, botones tapados y textos cortados (pide Playwright; `--solo tel`, `--fotos carpeta`) |
 | `npm run funcion` | Vuelve a empacar el servidor en `api/index.js` (lo que ejecuta Vercel) |
 | `npm run balance` | Un jugador automático juega varios días para revisar el ritmo |
 

@@ -9,6 +9,7 @@ import type { FormId } from "../../core/types.ts";
 import type { Forecast } from "../../core/battle.ts";
 import { app } from "../app.ts";
 import { snd } from "../audio/sound.ts";
+import { stage } from "../stage.ts";
 import { Icon, type IconName } from "./icons.tsx";
 import { Bar, CoinPic, Costs, dur, full, pct, Rows, Sheet, Sure, Switch, Tell } from "./kit.tsx";
 import { newPages, Rivals } from "./libro.tsx";
@@ -220,6 +221,7 @@ export function Mas() {
 export function Ajustes() {
   const s = app.s!;
   const [vol, setVol] = useState({ ...snd.vol });
+  const [eco, setEco] = useState(stage.saver);
   const [name, setName] = useState(s.me.name);
   const [pass, setPass] = useState("");
   const [code, setCode] = useState("");
@@ -238,6 +240,7 @@ export function Ajustes() {
             <input class="crece" type="range" min={0} max={100} value={vol[k] * 100} style={{ "--p": pct(vol[k]) }} onInput={(e) => put(k, Number(e.currentTarget.value) / 100)} />
           </label>
         ))}
+        <Switch on={eco} set={(v) => { stage.saver = v; setEco(v); }}>Ahorrar batería<small class="linea">Baja la nitidez y el movimiento.</small></Switch>
       </div>
       <form class="bloque" onSubmit={(e) => { e.preventDefault(); void app.op("name", { name }).then((r) => !r.err && app.toast("Listo, así te verán.")); }}>
         <h3>Tu nombre</h3>

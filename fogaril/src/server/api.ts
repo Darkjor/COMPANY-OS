@@ -246,7 +246,7 @@ async function run(g: Game, d: CityDoc, op: string, b: Body, tok: string): Promi
       await g.corEdit(d, soften(line(b.desc, 160)), !!b.open);
       return {};
     case "corAsk":
-      await g.corAsk(d, Math.trunc(num(b.i)));
+      await g.corAsk(d, str(b.b));
       return {};
     case "corHelp":
       return { helped: await g.corHelp(d) };

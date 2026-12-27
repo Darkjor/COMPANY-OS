@@ -85,14 +85,14 @@ test("tres personas comparten mundo, se ven, platican y se ayudan", async () => 
   // cada encargo cumplido deja recursos hasta juntar para fundar
   for (const b of ["granja", "aserradero", "cuartel"]) {
     await beto.do("cmd", { l: [{ t: "build", b }] });
-    await beto.do("cmd", { l: [{ t: "rush", k: "build", i: 0 }] });
+    await beto.do("cmd", { l: [{ t: "rush", k: "build", b }] });
     await beto.do("cmd", { l: [{ t: "quest" }] });
   }
   await beto.do("cmd", { l: [{ t: "build", b: "fortaleza" }] });
   const pobre = await beto.do("corNew", { name: "Los del Risco", tag: "RSC" });
   if (!pobre.err) {
     await beto.do("corEdit", { desc: "Subimos de noche", open: true });
-    await beto.do("corAsk", { i: 0 });
+    await beto.do("corAsk", { b: "fortaleza" });
     nav.open({ k: "cordada" });
     await toca("Entrar");
     await espera(() => app.s!.cor?.tag === "RSC", "entrar a la Cordada");

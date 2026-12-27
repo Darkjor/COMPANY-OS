@@ -50,7 +50,7 @@
   .poderes { gap: 4px; }
   .controles .redondo { width: 42px; height: 42px; }
 }
-@media (min-width: 860px) {
+@media (min-width: 860px) and (min-height: 481px) {
   .yesca, .espera { bottom: 124px; }
   .con-hoja .yesca, .con-hoja .espera { left: calc((100vw - 446px) / 2); }
 }

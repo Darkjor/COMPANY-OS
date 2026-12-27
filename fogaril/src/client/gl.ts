@@ -7,12 +7,16 @@ const MAX = 6000;
 const STRIDE = 11;
 const VS = `#version 300 es
 layout(location=0) in vec2 p; layout(location=1) in vec2 u; layout(location=2) in vec4 c; layout(location=3) in vec3 k;
-uniform vec2 s; out vec2 v; out vec4 q; out float g; flat out int i;
-void main(){ v=u; q=c; g=k.y; i=int(k.x+.5); gl_Position=vec4(p.x/s.x*2.-1.,1.-p.y/s.y*2.,0.,1.); }`;
+uniform vec2 s; out vec2 v; out vec4 q; out float g; out float y; flat out int i;
+void main(){ v=u; q=c; g=k.y; y=k.z; i=int(k.x+.5); gl_Position=vec4(p.x/s.x*2.-1.,1.-p.y/s.y*2.,0.,1.); }`;
+/* El tinte cambia la tela roja por cardenillo y la verde por azul, y deja piel, cuero y metal como estaban: así se ve de quién es cada tropa. */
 const FS = `#version 300 es
-precision mediump float; in vec2 v; in vec4 q; in float g; flat in int i; uniform sampler2D T[${N}]; out vec4 o;
+precision mediump float; in vec2 v; in vec4 q; in float g; in float y; flat in int i; uniform sampler2D T[${N}]; out vec4 o;
 void main(){ vec4 t;
 ${Array.from({ length: N }, (_, i) => `${i ? "else " : ""}if(i==${i}) t=texture(T[${i}],v);`).join("\n")}
+if(y>0.){ vec3 h=t.rgb; float m=smoothstep(.42,.66,1.-max(h.g,h.b)/max(h.r,.004))*y;
+float n=smoothstep(-.16,-.04,1.-h.r/max(h.g,.004))*smoothstep(.18,.32,1.-h.b/max(h.g,.004))*y;
+t.rgb=mix(mix(h,vec3(h.g*.8+h.r*.04,h.r*.74+h.g*.2,h.r*.68+h.b*.2),m),vec3(h.g*.36,h.g*.74,h.g*.84),n); }
 o=vec4(t.rgb*q.rgb*q.a, t.a*q.a*(1.-g)); }`;
 
 const MIST_VS = `#version 300 es
@@ -39,7 +43,10 @@ export class GL {
   cv: HTMLCanvasElement;
   W = 1;
   H = 1;
-  dpr = 1;
+  /** Cero hasta la primera medida: un lienzo recuperado trae su tamaño viejo y aun así hay que medirlo. */
+  dpr = 0;
+  /** Tope de nitidez. Baja solo cuando el aparato no alcanza. */
+  cap = 2;
   private data = new Float32Array(MAX * 4 * STRIDE);
   private n = 0;
   private prog: WebGLProgram;
@@ -150,6 +157,13 @@ export class GL {
     this.upload(t, c);
     return t;
   }
+  private kept = new Map<string, Tex>();
+  /** Lo mismo que make, pero se pinta una sola vez por nombre y se rehace si el navegador perdió el lienzo. */
+  keep(id: string, size: number, fn: (c: CanvasRenderingContext2D) => void): Tex {
+    let t = this.kept.get(id);
+    if (!t) this.kept.set(id, (t = this.make(size, fn)));
+    return t;
+  }
   private blank(): Tex {
     const g = this.g;
     const t = g.createTexture()!;
@@ -210,7 +224,7 @@ export class GL {
   }
 
   resize(): boolean {
-    const d = Math.min(2, devicePixelRatio || 1);
+    const d = Math.min(this.cap, devicePixelRatio || 1);
     const w = Math.max(1, Math.round(this.cv.clientWidth * d));
     const h = Math.max(1, Math.round(this.cv.clientHeight * d));
     if (w === this.cv.width && h === this.cv.height && d === this.dpr) return false;
@@ -251,8 +265,8 @@ export class GL {
     this.slots[this.used] = t;
     return this.used++;
   }
-  /** Estampa centrada en (x, y) de w×h, con recorte uv, color, opacidad, brillo aditivo (0–1) y giro. */
-  draw(t: Tex, x: number, y: number, w: number, h: number, u0 = 0, v0 = 0, u1 = 1, v1 = 1, a = 1, col?: Color | null, add = 0, rot = 0, skew = 0): void {
+  /** Estampa centrada en (x, y) de w×h, con recorte uv, color, opacidad, brillo aditivo (0–1), giro y tinte del rival (0–1). */
+  draw(t: Tex, x: number, y: number, w: number, h: number, u0 = 0, v0 = 0, u1 = 1, v1 = 1, a = 1, col?: Color | null, add = 0, rot = 0, skew = 0, dye = 0): void {
     if (!t.ok || a <= 0.003) return;
     if (this.n >= MAX) this.flush();
     const s = this.slot(t);
@@ -283,7 +297,7 @@ export class GL {
       d[o + 7] = a;
       d[o + 8] = s;
       d[o + 9] = add;
-      d[o + 10] = 0;
+      d[o + 10] = dye;
       o += STRIDE;
     }
     this.n++;

@@ -96,10 +96,10 @@ function work(c: City, b: BuildingId, guide: Hint | null): View {
         <div class="pila">
           <Bar v={(now - j.t0) / Math.max(1, j.t1 - j.t0)} text={`Nivel ${j.l} en ${dur(left)}`} />
           <div class="botones">
-            <Sure ask="¿Detener? Vuelve el 80%" go={() => app.do({ t: "stop", k: "build", i })}>Detener</Sure>
-            <Rush ms={left} hot={hot} go={() => app.do({ t: "rush", k: "build", i })} />
+            <Sure ask="¿Detener? Vuelve el 80%" go={() => app.do({ t: "stop", k: "build", b })}>Detener</Sure>
+            <Rush ms={left} hot={hot} go={() => app.do({ t: "rush", k: "build", b })} />
           </div>
-          {s.cor && left > 60_000 ? <button type="button" class="btn claro ancho" onClick={() => void app.op("corAsk", { i }).then((r) => !r.err && app.toast("Tu Cordada ya sabe que necesitas manos."))}><Icon n="mano" s={20} />Pedir ayuda a tu Cordada</button> : null}
+          {s.cor && left > 60_000 ? <button type="button" class="btn claro ancho" onClick={() => void app.op("corAsk", { b }).then((r) => !r.err && app.toast("Tu Cordada ya sabe que necesitas manos."))}><Icon n="mano" s={20} />Pedir ayuda a tu Cordada</button> : null}
         </div>
       ),
     };
@@ -169,10 +169,10 @@ function drill(c: City, p: P, guide: Hint | null, pick: { u: TroopId; n: number 
                   <b>{full(j.n)} {(j.n === 1 ? TROOPS[j.u].one : TROOPS[j.u].name).toLowerCase()}</b>
                   {i ? <small> · en espera</small> : <Bar v={(now - j.t0) / (j.n * j.per)} text={`${j.got} de ${j.n} · ${dur(left)}`} />}
                 </span>
-                <button type="button" class="mm" aria-label="Cancelar tanda" onClick={() => app.do({ t: "stop", k: "train", i })}><Icon n="no" s={18} /></button>
+                <button type="button" class="mm" aria-label="Cancelar tanda" onClick={() => app.do({ t: "stop", k: "train", i, u: j.u, n: j.n })}><Icon n="no" s={18} /></button>
               </div>
             ))}
-            <Rush ms={left} hot={guide?.btn === "terminar"} go={() => app.do({ t: "rush", k: "train", i: 0 })} />
+            <Rush ms={left} hot={guide?.btn === "terminar"} go={() => app.do({ t: "rush", k: "train", u: q.u, n: q.n })} />
           </div>
         ) : null}
         <div class={q ? "bloque" : ""}>
@@ -242,8 +242,8 @@ function study(c: City, p: P, guide: Hint | null): View {
             <b>{KNOW[j.id].name} nivel {j.l}</b>
             <Bar v={(now - j.t0) / Math.max(1, j.t1 - j.t0)} text={dur(j.t1 - now)} />
             <div class="botones">
-              <Sure ask="¿Detener? Vuelve el 80%" go={() => app.do({ t: "stop", k: "study", i: 0 })}>Detener</Sure>
-              <Rush ms={j.t1 - now} hot={guide?.btn === "terminar"} go={() => app.do({ t: "rush", k: "study", i: 0 })} />
+              <Sure ask="¿Detener? Vuelve el 80%" go={() => app.do({ t: "stop", k: "study", id: j.id })}>Detener</Sure>
+              <Rush ms={j.t1 - now} hot={guide?.btn === "terminar"} go={() => app.do({ t: "rush", k: "study", id: j.id })} />
             </div>
           </div>
         ) : null}
@@ -313,7 +313,7 @@ function heal(c: City): View {
           <div class="bloque pila carta">
             <b>{full(armyCount(j.a))} en cama</b>
             <Bar v={(now - j.t0) / Math.max(1, j.t1 - j.t0)} text={dur(j.t1 - now)} c="verde" />
-            <Rush ms={j.t1 - now} go={() => app.do({ t: "rush", k: "heal", i: 0 })} />
+            <Rush ms={j.t1 - now} go={() => app.do({ t: "rush", k: "heal" })} />
           </div>
         ) : null}
         <div class="bloque">

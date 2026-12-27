@@ -75,7 +75,7 @@ def main(R):
         tot += guarda(orilla(b), "ciudad/base", 84)
     for e in [*(x + str(t) for x in EDIF for t in (1, 2, 3)), "andamio1"]:
         for d in ("fin", "prev"):
-            p = os.path.join(R, "ciudad", d, e)
+            p = os.path.join(R, "ciudad", d, e if e != "andamio1" else "andamio")
             if os.path.exists(p + ".png"):
                 j = json.load(open(p + ".json"))
                 k = FINAL / j["px"]

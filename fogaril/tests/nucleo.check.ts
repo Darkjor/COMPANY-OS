@@ -115,9 +115,37 @@ describe("ciudad", () => {
     const c = born();
     const m = c.bag.mad;
     applyCity(c, { t: "build", b: "granja" }, T0);
-    applyCity(c, { t: "stop", k: "build", i: 0 }, T0);
+    applyCity(c, { t: "stop", k: "build", b: "granja" }, T0);
     expect(c.bag.mad).toBeLessThanOrEqual(m);
     expect(c.builds.length).toBe(0);
+  });
+  it("apurar algo que acaba de terminar no cobra ni toca lo que sigue", () => {
+    const c = born();
+    c.b.fortaleza = 6;
+    c.bag = { com: 1e6, mad: 1e6, pie: 1e6, hie: 1e6, asc: 500 };
+    applyCity(c, { t: "build", b: "granja" }, T0);
+    applyCity(c, { t: "build", b: "academia" }, T0);
+    const t1 = c.builds.find((j) => j.b === "granja")!.t1;
+    // la granja termina sola justo antes de que llegue el toque
+    applyCity(c, { t: "rush", k: "build", b: "granja" }, t1 + 5);
+    expect(c.b.granja).toBe(1);
+    expect(c.bag.asc).toBe(500);
+    expect(c.builds.map((j) => j.b)).toEqual(["academia"]);
+    expect(() => applyCity(c, { t: "stop", k: "build", b: "granja" }, t1 + 5)).toThrow(/ya terminó/);
+    expect(c.builds.length).toBe(1);
+  });
+  it("cancelar una tanda quita la que se tocó aunque la fila haya avanzado", () => {
+    const c = born();
+    c.b.cuartel = 3;
+    c.bag = { com: 1e6, mad: 1e6, pie: 1e6, hie: 1e6, asc: 500 };
+    applyCity(c, { t: "train", u: "recluta", n: 5 }, T0);
+    applyCity(c, { t: "train", u: "porteador", n: 5 }, T0);
+    applyCity(c, { t: "train", u: "recluta", n: 7 }, T0);
+    const late = T0 + c.train[0]!.n * c.train[0]!.per + 1;
+    // en pantalla los porteadores iban en segundo lugar; para el servidor ya son los primeros
+    applyCity(c, { t: "stop", k: "train", i: 1, u: "porteador", n: 5 }, late);
+    expect(c.train.map((j) => [j.u, j.n])).toEqual([["recluta", 7]]);
+    expect(() => applyCity(c, { t: "stop", k: "train", i: 0, u: "porteador", n: 5 }, late)).toThrow(/ya terminó/);
   });
   it("la puerta se gana con reclutas y la cría", () => {
     const c = born();

@@ -272,40 +272,39 @@ export function applyCity(c: City, cmd: CityCmd, now: number): CityEvent[] {
       break;
     }
     case "rush": {
-      if (cmd.k === "build") {
-        const j = c.builds[cmd.i] ?? fail("Esa obra ya terminó.");
-        need(c, { asc: rushCost(j.t1 - now) });
-        j.t1 = now;
-      } else if (cmd.k === "study") {
-        const j = c.study ?? fail("No hay nada en estudio.");
-        need(c, { asc: rushCost(j.t1 - now) });
-        j.t1 = now;
-      } else if (cmd.k === "heal") {
-        const j = c.heal ?? fail("No hay nadie en cama.");
-        need(c, { asc: rushCost(j.t1 - now) });
-        j.t1 = now;
-      } else {
-        const j = c.train[0] ?? fail("No hay nadie entrenando.");
+      // si el trabajo ya acabó solo, no hay nada que cobrar ni de qué avisar
+      if (cmd.k === "train") {
+        const j = c.train[0];
+        if (!j || j.u !== cmd.u || j.n !== cmd.n) break;
         need(c, { asc: rushCost(j.t0 + j.n * j.per - now) });
         j.t0 = now - j.n * j.per;
+      } else {
+        const j = cmd.k === "build" ? c.builds.find((x) => x.b === cmd.b) : cmd.k === "study" ? (c.study?.id === cmd.id ? c.study : null) : c.heal;
+        if (!j) break;
+        need(c, { asc: rushCost(j.t1 - now) });
+        j.t1 = now;
       }
       ev.push(...finish(c, now));
       break;
     }
     case "stop": {
       if (cmd.k === "build") {
-        const j = c.builds[cmd.i] ?? fail("Esa obra ya terminó.");
-        c.builds.splice(cmd.i, 1);
+        const i = c.builds.findIndex((x) => x.b === cmd.b);
+        const j = c.builds[i] ?? fail("Esa obra ya terminó.");
+        c.builds.splice(i, 1);
         store(c, times(buildCost(j.b, j.l), 0.8));
       } else if (cmd.k === "study") {
-        const j = c.study ?? fail("No hay nada en estudio.");
+        const j = c.study?.id === cmd.id ? c.study! : fail("Ese estudio ya terminó.");
         c.study = null;
         store(c, times(knowCost(j.id, j.l), 0.8));
       } else {
-        const j = c.train[cmd.i] ?? fail("Esa tanda ya terminó.");
-        c.train.splice(cmd.i, 1);
+        // puede haber dos tandas iguales: la más cercana al lugar que se tocó, sin pasarse
+        let i = Math.min(Number(cmd.i) || 0, c.train.length - 1);
+        while (i >= 0 && (c.train[i]!.u !== cmd.u || c.train[i]!.n !== cmd.n)) i--;
+        const j = c.train[i] ?? fail("Esa tanda ya terminó.");
+        c.train.splice(i, 1);
         store(c, times(TROOPS[j.u].cost, (j.n - j.got) * 0.8));
-        if (cmd.i === 0 && c.train[0]) c.train[0].t0 = now;
+        if (i === 0 && c.train[0]) c.train[0].t0 = now;
       }
       break;
     }

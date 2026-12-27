@@ -118,6 +118,26 @@ class Stage {
   private dist = 0;
   fps = 60;
   after: (() => void) | null = null;
+  /** El navegador le quitó la tarjeta gráfica a la página (pasa al cambiar de aplicación en algunos teléfonos). */
+  lost = false;
+  onLost: (() => void) | null = null;
+  /** Baja la nitidez sola si no alcanzan los cuadros. */
+  auto = true;
+  private lag = 0;
+  private eco = false;
+  get saver(): boolean {
+    return this.eco;
+  }
+  /** Ahorro de batería: menos nitidez y menos cuadros. */
+  set saver(on: boolean) {
+    this.eco = on;
+    try {
+      localStorage.setItem("fogaril.ahorro", on ? "1" : "");
+    } catch {
+      /* sin almacenamiento: dura lo que la visita */
+    }
+    if (this.gl) this.gl.cap = on ? 1 : 2;
+  }
 
   open(cv: HTMLCanvasElement): boolean {
     try {
@@ -125,6 +145,30 @@ class Stage {
     } catch {
       return false;
     }
+    try {
+      this.eco = localStorage.getItem("fogaril.ahorro") === "1";
+    } catch {
+      this.eco = false;
+    }
+    if (this.eco) this.gl.cap = 1;
+    cv.addEventListener("webglcontextlost", (e) => {
+      e.preventDefault();
+      this.lost = true;
+      this.onLost?.();
+    });
+    cv.addEventListener("webglcontextrestored", () => {
+      const cap = this.gl!.cap;
+      try {
+        this.gl = new GL(cv);
+      } catch {
+        return;
+      }
+      this.gl.cap = cap;
+      this.lost = false;
+      void document.fonts?.ready.then(() => this.gl?.fonts());
+      this.layout();
+      this.onLost?.();
+    });
     cv.addEventListener("pointerdown", this.down);
     cv.addEventListener("pointermove", this.move);
     cv.addEventListener("pointerup", this.up);
@@ -171,8 +215,14 @@ class Stage {
     if (g.resize()) this.layout();
     const dt = Math.min(0.1, (t - this.last) / 1000);
     const live = this.pts.size > 0 || this.busy > t;
-    if (!live && dt < 1 / s.calm - 0.004) return;
+    if (!live && dt < 1 / (this.eco ? Math.min(20, s.calm) : s.calm) - 0.004) return;
     this.last = t;
+    this.lag = dt > 0.05 ? this.lag + 1 : Math.max(0, this.lag - 2);
+    if (this.auto && !this.eco && this.lag > 40 && g.cap > 1) {
+      // más vale un poco menos nítido que a tirones
+      g.cap = Math.max(1, Math.min(g.cap, devicePixelRatio || 1) - 0.5);
+      this.lag = 0;
+    }
     this.fps += (1 / Math.max(0.001, dt) - this.fps) * 0.05;
     if (s.view.step(dt)) this.busy = t + 250;
     g.begin();
@@ -274,4 +324,6 @@ class Stage {
     this.busy = performance.now() + 250;
   };
 }
+/** Pantalla de computadora o tableta acostada. Un teléfono acostado es ancho, pero no tiene alto: usa su propio acomodo. */
+export const roomy = (): boolean => innerWidth >= 860 && innerHeight > 480;
 export const stage = new Stage();

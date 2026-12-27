@@ -37,9 +37,10 @@ export async function loadAll(): Promise<void> {
 }
 const css = (c: Color, a: number): string => `rgba(${c.map((x) => Math.round(Math.min(1, x) * 255)).join(",")},${a})`;
 
-export class GL {
+/** Si al dibujante de verdad le sale un método nuevo, aquí truena el chequeo de tipos y no una prueba a medias. */
+export class GL implements Record<keyof import("../src/client/gl.ts").GL, unknown> {
   g = { isContextLost: () => false };
-  W = 1; H = 1; dpr = 1; cx = 0; cy = 0; z = 1; ox = 0; oy = 0; draws = 0;
+  W = 1; H = 1; dpr = 1; cap = 2; cx = 0; cy = 0; z = 1; ox = 0; oy = 0; draws = 0;
   white: Tex = { t: 0, w: 4, h: 4, ok: true, kind: "white" };
   glow: Tex = { t: 0, w: 128, h: 128, ok: true, kind: "glow" };
   soft: Tex = { t: 0, w: 64, h: 64, ok: true, kind: "soft" };
@@ -54,6 +55,12 @@ export class GL {
     const url = `hecha:${pics.size}`;
     pics.set(url, c);
     return { t: 0, w: size, h, ok: true, url };
+  }
+  private kept = new Map<string, Tex>();
+  keep(id: string, size: number, fn: (c: CanvasRenderingContext2D) => void): Tex {
+    let t = this.kept.get(id);
+    if (!t) this.kept.set(id, (t = this.make(size, fn)));
+    return t;
   }
   repeat(): void { /* nada */ }
   img(url: string): Tex {

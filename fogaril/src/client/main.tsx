@@ -4,7 +4,7 @@ import { useEffect, useState } from "preact/hooks";
 import { BUILDINGS, KNOW, stageOf, TROOPS } from "../core/data.ts";
 import { app } from "./app.ts";
 import { snd } from "./audio/sound.ts";
-import { stage } from "./stage.ts";
+import { roomy, stage } from "./stage.ts";
 import { Ajustes, Bolsa, Encargos, Marea, Mas, Puerta, solo } from "./ui/casa.tsx";
 import { Edificio } from "./ui/edificio.tsx";
 import "./ui/estilo.css";
@@ -104,7 +104,7 @@ function Game() {
   map.point = lead && h!.cell ? h!.cell : null;
   const open = !!nav.panel;
   useEffect(() => {
-    if (!open) stage.setPad(innerWidth >= 860 ? [100, 0, 90, 0] : [76, 0, 90, 0], [0, 0]);
+    if (!open) stage.setPad(roomy() ? [100, 0, 90, 0] : [76, 0, 90, 0], [0, 0]);
   }, [open, nav.scene]);
   useEffect(() => {
     for (const m of s.incoming) {
@@ -134,6 +134,7 @@ function Game() {
       {nav.gains ? <div key={nav.gains.id} class="gana"><Costs c={nav.gains.bag} /></div> : null}
       <Fiesta />
       {app.down ? <div class="red" role="status">Sin conexión. Reintentando…</div> : null}
+      {stage.lost ? <button type="button" class="red" onClick={() => location.reload()}>El teléfono pausó la imagen. Toca para volver.</button> : null}
     </div>
   );
 }
@@ -188,6 +189,7 @@ export function boot(host: HTMLElement): void {
     render(<div class="sinluz"><Logo /><p>Tu navegador no puede dibujar el juego. Prueba con Chrome, Safari o Firefox al día.</p></div>, ui);
     return;
   }
+  stage.onLost = () => nav.poke();
   addEventListener("pointerdown", snd.unlock);
   addEventListener("keydown", snd.unlock);
   addEventListener("click", (e) => {

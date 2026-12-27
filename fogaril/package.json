@@ -16,6 +16,7 @@
     "test": "vitest run --config vitest.config.ts",
     "funcion": "node tools/funcion.ts",
     "revisa": "npm run typecheck && node tools/funcion.ts --revisa && npm test",
+    "navegador": "npm run build && node tools/navegador.ts",
     "balance": "node tools/balance.ts"
   },
   "dependencies": {

@@ -1,5 +1,6 @@
 """Campos de batalla vistos desde arriba en diagonal. Una sola imagen cuadrada sirve de pie y acostada: la cruz central
-queda limpia y el paisaje se reparte en las esquinas. python campo.py nombre salida [px]"""
+queda limpia y el paisaje se reparte en las esquinas. La puerta es la excepción: tiene camino y muralla, así que lleva una
+versión acostada (puerta_l) con la ciudad a la izquierda. python campo.py nombre salida [px]"""
 import math
 import os
 import sys
@@ -49,6 +50,10 @@ def suelo(nombre, paso=0.28):
     if nombre == "puerta":
         cam = 1 - _suave(np.abs(x + 2.2 * np.sin(y * 0.09) + 1.4 * w2), 2.0, 3.6)
         cam = np.maximum(cam, 0.8 * (1 - _suave(np.hypot(x, y) + 3 * w2, 7, 12)))
+    elif nombre == "puerta_l":
+        cam = 1 - _suave(np.abs(y + 1.7 * np.sin(x * 0.09) * _suave(x, -36, -20) + 1.2 * w2), 1.9, 3.4)
+        cam = np.maximum(cam, 0.8 * (1 - _suave(np.hypot(x, y) + 3 * w2, 7, 12)))
+        cam = np.maximum(cam, 0.7 * (1 - _suave(np.hypot((x + 35) * 1.1, y * 0.8) + 2 * w2, 3, 7)))
     elif nombre == "cumbre":
         cam = 0.75 * _suave(w + 0.35 * w2, 0.05, 0.35)
     else:
@@ -57,7 +62,7 @@ def suelo(nombre, paso=0.28):
     dc = orilla(cx, cy, fbm(np.column_stack([cx * 0.045, cy * 0.045, np.full_like(x, s * 0.21)]), 4))
     q = 0.5 + 0.5 * cresta(np.column_stack([cx * 0.07, cy * 0.07, np.full_like(x, s * 0.1)]), 4)
     sube = _suave(dc, 0, 14) * (0.35 + 0.9 * q)
-    al = {"puerta": 5.0, "cumbre": 7.5, "campamento": 6.0, "garganta": 13.0}[nombre]
+    al = {"puerta": 5.0, "puerta_l": 5.0, "cumbre": 7.5, "campamento": 6.0, "garganta": 13.0}[nombre]
     roca_ = (sube > 0.22)
     z = z + np.where(roca_, al * (sube - 0.22) + 1.2 * cr, 0)
     bor = np.maximum(bor, roca_ * 1.0)
@@ -85,6 +90,18 @@ def suelo(nombre, paso=0.28):
     return alt
 
 
+def pozo(k, x, y, z):
+    """Pozo de piedra con su tejadito."""
+    with k.en(x, y, z, 14, 1.5):
+        k.anillo("sillar", 1.0, 1.35, 0.95, 0, 0, -0.1, 14, 20)
+        k.cil("sombra", 1.0, 1.0, 0.1, 0, 0, 0.35, 16)
+        for s in (-1, 1):
+            k.palo("viga", (s * 1.2, 0, 0.6), (s * 1.2, 0, 2.5), 0.10, 0.09, 7)
+        k.palo("tronco", (-1.25, 0, 1.75), (1.25, 0, 1.75), 0.11, 0.11, 8)
+        for s in (-1, 1):
+            k.cara("tabla2", [(-1.6, s * 1.05, 2.2), (1.6, s * 1.05, 2.2), (1.6, 0, 2.95), (-1.6, 0, 2.95)][::s])
+
+
 def puebla(k, nombre, alt):
     g = np.random.default_rng(sum(map(ord, nombre)))
 
@@ -94,11 +111,12 @@ def puebla(k, nombre, alt):
             if m0 < fuera(x, y) < m1:
                 return x, y, alt(x, y)
         return 45.0, 45.0, alt(45, 45)
-    if nombre in ("puerta", "cumbre"):
-        for _ in range(150 if nombre == "puerta" else 70):
+    prado = nombre.startswith("puerta")
+    if prado or nombre == "cumbre":
+        for _ in range(150 if prado else 70):
             x, y, z = lugar(1.5, 40)
             pino(k, x, y, z, 5.0 + 4.0 * g.random())
-        for _ in range(34 if nombre == "puerta" else 10):
+        for _ in range(34 if prado else 10):
             x, y, z = lugar(0.5, 14)
             arbol(k, x, y, z, 4.6 + 2.2 * g.random(), "hoja" if g.random() < 0.7 else "hoja2")
         for _ in range(60):
@@ -120,9 +138,33 @@ def puebla(k, nombre, alt):
         with k.en(-27, 27, alt(-27, 27), 20, 1.7):
             casa(k, 3.0, 2.4, 1.7, techo="paja", cal="cal2")
         carreta(k, 26, -26, alt(26, -26), 30)
-        for x, y in ((-25, -12), (-28, 6), (25, 27)):
-            with k.en(x, y, alt(x, y), 14, 1.6):
-                k.anillo("sillar", 1.0, 1.35, 0.4 + g.random(), 0, 0, -0.1, 14, 20, 250)
+        for x, y in ((-26, -9), (25, 27)):
+            pozo(k, x, y, alt(x, y))
+    elif nombre == "puerta_l":
+        x0 = -39.0
+        for s in (-1, 1):
+            z = alt(x0, s * 14.0) - 0.4
+            with k.en(x0, s * 15.0, z, 90):
+                k.caja("sillar", 20.0, 2.6, 5.4)
+                k.caja("sillar2", 20.2, 2.9, 0.4, z=2.5)
+                k.caja("losa", 20.2, 3.0, 0.3, z=5.4)
+            for q in (-1.2, 1.2):
+                almenas(k, "sillar", (x0 + q, s * 5.6, z + 5.7), (x0 + q, s * 25.0, z + 5.7), 0.95, 0.95, 0.75, 0.5)
+            with k.en(x0 + 0.3, s * 6.2, alt(x0, s * 6.2) - 0.3, 0, 1.55):
+                torre(k, 1.9, 6.2, 0, 0, 0, ventanas=1)
+            with k.en(x0 + 0.1, s * 25.0, alt(x0, s * 25.0) - 0.5, 0, 1.4):
+                torre(k, 1.8, 5.6, 0, 0, 0, ventanas=1)
+            bandera(k, x0 + 3.6, s * 4.4, alt(x0 + 3.6, s * 4.4), 5.0, 2.4, 1.5, "grana")
+        z = alt(x0, 0) - 0.2
+        with k.en(x0, 0, z, 90):
+            k.caja("sillar", 8.6, 2.4, 1.9, z=4.0)
+            k.caja("losa", 8.8, 2.8, 0.3, z=5.9)
+        almenas(k, "sillar", (x0 + 1.1, -4.0, z + 6.2), (x0 + 1.1, 4.0, z + 6.2), 0.95, 0.95, 0.75, 0.5)
+        with k.en(15, 26.5, alt(15, 26.5), 12, 1.7):
+            casa(k, 3.0, 2.4, 1.7, techo="paja", cal="cal2")
+        carreta(k, -15, 24.5, alt(-15, 24.5), 24)
+        cerca(k, [(19, 23.5), (25, 22.6), (31, 24)], alt(25, 23), 1.2, 1.4)
+        pozo(k, -24, 23.5, alt(-24, 23.5))
     elif nombre == "campamento":
         with k.en(29, 29, alt(29, 29) - 0.6, 24, 3.0):
             Mp.barco(k, 7.0, 0, 0, 0, 0, 16, 0.3, 2, True)
@@ -146,9 +188,7 @@ def puebla(k, nombre, alt):
         for x, y, h in ((-27, 27, 9.0), (28, -27, 8.0), (27, 29, 6.5)):
             with k.en(x, y, alt(x, y), 0, 1.4):
                 torre(k, 1.7, h, techo="cobre", ventanas=2)
-        for x, y in ((-24, -24), (24, 9), (-25, 10)):
-            with k.en(x, y, alt(x, y), g.random() * 180, 1.8):
-                k.anillo("sillar", 1.0, 1.35, 0.5 + g.random(), 0, 0, -0.1, 14, 20, 200)
+        pozo(k, -25, 24, alt(-25, 24))
         for x, y in ((21.5, 16), (-21.5, 16), (21.5, -16), (-21.5, -16)):
             bandera(k, x, y, alt(x, y), 7.5, 4.2, 2.4, "azul")
     else:

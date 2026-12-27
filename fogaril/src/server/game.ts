@@ -953,10 +953,10 @@ export class Game {
     await this.saveCor(x);
   }
   /** Pide manos para una obra: cada compañero le quita un poco de tiempo. */
-  async corAsk(d: CityDoc, i: number): Promise<void> {
+  async corAsk(d: CityDoc, b: string): Promise<void> {
     const x = await this.my(d);
     advance(d.c, this.now);
-    const j = d.c.builds[i] ?? fail("Esa obra ya terminó.");
+    const j = d.c.builds.find((y) => y.b === b) ?? fail("Esa obra ya terminó.");
     const id = `${d.uid}:${j.b}:${j.l}`;
     if (x.asks.some((a) => a.id === id)) fail("Ya pediste ayuda para esta obra.");
     x.asks = x.asks.filter((a) => a.t1 > this.now).slice(-60);

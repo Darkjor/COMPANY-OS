@@ -85,8 +85,14 @@ export type CityCmd =
   | { t: "hatch"; name: string }
   | { t: "dragonName"; name: string }
   | { t: "build"; b: BuildingId }
-  | { t: "rush"; k: "build" | "train" | "study" | "heal"; i: number }
-  | { t: "stop"; k: "build" | "train" | "study"; i: number }
+  // apurar o detener nombra el trabajo, no su lugar en la fila: entre el toque y el servidor la fila pudo avanzar
+  | { t: "rush"; k: "build"; b: BuildingId }
+  | { t: "rush"; k: "train"; u: TroopId; n: number }
+  | { t: "rush"; k: "study"; id: KnowId }
+  | { t: "rush"; k: "heal" }
+  | { t: "stop"; k: "build"; b: BuildingId }
+  | { t: "stop"; k: "train"; i: number; u: TroopId; n: number }
+  | { t: "stop"; k: "study"; id: KnowId }
   | { t: "train"; u: TroopId; n: number }
   | { t: "dismiss"; u: TroopId; n: number }
   | { t: "heal" }
