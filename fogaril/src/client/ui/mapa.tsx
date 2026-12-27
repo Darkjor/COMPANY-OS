@@ -15,7 +15,7 @@ import { ART, dragonArt, url } from "../art.ts";
 import { snd } from "../audio/sound.ts";
 import { Forms, Omen } from "./casa.tsx";
 import { Icon } from "./icons.tsx";
-import { Bar, bg, Costs, dur, Face, fmt, full, pct, Rows, Sheet, Slide, span, Squad, Sure, Switch, Tell } from "./kit.tsx";
+import { Bar, bg, Costs, dur, Face, fmt, full, pct, Rows, Sheet, Slide, span, Squad, Sure, Switch, tall, Tell } from "./kit.tsx";
 import { isDown, leads, map, nav, near, type Hint } from "./nav.ts";
 
 const SAY: Record<string, string> = {
@@ -339,7 +339,7 @@ export function Nacar() {
       title="Nácar, la Dragona Ahogada"
       foot={<button type="button" class="btn rojo ancho" disabled={!b.awake || left < 1} onClick={() => nav.open({ k: "marcha", q: 0, r: 0 }, true)}>{!b.awake ? `Despierta en ${dur(b.t1 - now)}` : left < 1 ? (b.again > now ? `Puedes volver en ${dur(b.again - now)}` : "Ya la enfrentaste tres veces hoy") : `Ir por ella · te ${left === 1 ? "queda un intento" : `quedan ${left} intentos`}`}</button>}
     >
-      <div class="dragona-foto" style={bg(url("dra/nacar5_alta"))}><div class="pieza"><div class="crece"><h3>Nácar</h3><span>La primera dragona</span></div></div></div>
+      <div class="dragona-foto alta" style={tall("nacar5")}><div class="pieza"><div class="crece"><h3>Nácar</h3><span>La primera dragona</span></div></div></div>
       <div class="bloque pila">
         {b.awake ? <Bar v={b.hp / b.max} c="roja" text={`${full(b.hp)} de ${full(b.max)}`} /> : <Tell n="luna">Duerme en el fondo. Todo el mundo tiene tiempo de prepararse.</Tell>}
         <p class="nota">Es de todos: cada golpe del mundo entero le baja la misma vida. El premio depende de cuánto hiciste tú.</p>

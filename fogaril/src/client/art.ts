@@ -38,12 +38,17 @@ export function dragonArt(d: Pick<Dragon, "lvl" | "born" | "line">): string {
 export const portrait = (u: UnitId): string => url(`ret/${u}`);
 export const coinArt = (c: Coin): string => url(`ico/${c}`);
 
+/** Mientras una tropa no tiene su lámina, presta la de otra de su tamaño. */
+const LEND: Partial<Record<UnitId, UnitId>> = { golem: "gigante" };
+export const sheetOf = (u: UnitId): UnitId => (ART.uni[u] ? u : LEND[u] ?? u);
 const COS = 0.788;
 /** Dibuja una figura con los pies en (x, y). row: 0 de espaldas, 1 de lado, 2 de frente. k: tamaño de un metro. */
 export function drawUnit(g: GL, u: UnitId, frame: number, row: number, x: number, y: number, k: number, flip = false, a = 1, col: Color | null = null, add = 0): void {
-  const m = ART.uni[u];
+  const v = sheetOf(u);
+  const m = ART.uni[v];
   if (!m) return;
-  const t = g.img(url(`uni/${u}`));
+  if (v !== u && !col) col = [0.72, 0.74, 0.8];
+  const t = g.img(url(`uni/${v}`));
   const w = m.m * k;
   // medio píxel adentro para que no se asome el cuadro vecino
   const e = 0.5 / (m.c * 8);

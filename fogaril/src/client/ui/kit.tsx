@@ -5,7 +5,7 @@ import { coinsOf } from "../../core/city.ts";
 import { COIN_NAME, ROLE_NAME, rushCost, UNITS, type Role } from "../../core/data.ts";
 import type { Army, Bag, Coin, Cost, UnitId } from "../../core/types.ts";
 import { app } from "../app.ts";
-import { ART, coinArt, portrait } from "../art.ts";
+import { ART, coinArt, portrait, sheetOf, url } from "../art.ts";
 import { stage } from "../stage.ts";
 import { Icon, type IconName } from "./icons.tsx";
 import { nav } from "./nav.ts";
@@ -72,13 +72,15 @@ export function Bar({ v, text, c = "" }: { v: number; text?: string; c?: string 
   );
 }
 export const bg = (src: string): { backgroundImage: string } => ({ backgroundImage: `url(${src})` });
-/** Retrato de una unidad; si aún no hay pintura, la silueta de su papel. */
+/** Dragona de cuerpo entero sobre el resplandor de su lumbre. */
+export const tall = (v: string): { backgroundImage: string } => ({ backgroundImage: `url(${url(`dra/${v}_alta`)}), radial-gradient(circle at 56% 62%, ${v.startsWith("tormenta") ? "#24406b" : v.startsWith("nacar") ? "#1d5a55" : "#74301c"}, #120d16 70%)` });
+/** Retrato de una unidad; si aún no hay pintura, su figura del campo, y si tampoco, la silueta de su papel. */
 export function Face({ u, children, c = "", onClick, on, label }: { u: UnitId; children?: ComponentChildren; c?: string; onClick?: () => void; on?: boolean; label?: string }) {
   const have = ART.ret.includes(u);
   const p = {
     class: `${c} ${on ? "on" : ""}`,
     style: have ? bg(portrait(u)) : undefined,
-    children: [have ? null : <Icon key="i" n={ROLE_ICON[UNITS[u].role]} s={46} c="silueta" />, children],
+    children: [have ? null : ART.uni[sheetOf(u)] ? <i key="i" class="figura" style={bg(url(`uni/${sheetOf(u)}`))} /> : <Icon key="i" n={ROLE_ICON[UNITS[u].role]} s={46} c="silueta" />, children],
   };
   return onClick ? <button type="button" aria-label={label} aria-pressed={on} onClick={onClick} {...p} /> : <div {...p} title={label} />;
 }

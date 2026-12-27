@@ -14,6 +14,8 @@
     "start": "npm run build && npm run server",
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run --config vitest.config.ts",
+    "funcion": "node tools/funcion.ts",
+    "revisa": "npm run typecheck && node tools/funcion.ts --revisa && npm test",
     "balance": "node tools/balance.ts"
   },
   "dependencies": {

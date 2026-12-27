@@ -11,7 +11,7 @@ import { app } from "../app.ts";
 import { ART, buildingArt, dragonArt, url } from "../art.ts";
 import { snd } from "../audio/sound.ts";
 import { Icon } from "./icons.tsx";
-import { Bar, bg, Costs, dur, Face, fmt, full, Next, pct, ROLE_ICON, roleOf, Rows, Rush, Sheet, Slide, span, Squad, Sure, Tell } from "./kit.tsx";
+import { Bar, bg, Costs, dur, Face, fmt, full, Next, pct, ROLE_ICON, roleOf, Rows, Rush, Sheet, Slide, span, Squad, Sure, tall, Tell } from "./kit.tsx";
 import { Tide } from "./casa.tsx";
 import { leads, nav, type Hint, type Panel } from "./nav.ts";
 
@@ -368,7 +368,7 @@ function dragon(c: City, guide: Hint | null, name: string | null, setName: (s: s
   return {
     body: (
       <>
-        <div class="dragona-foto" style={bg(url(`dra/${dragonArt(d)}_alta`))}>
+        <div class="dragona-foto alta" style={tall(dragonArt(d))}>
           <div class="pieza">
             <div class="crece">
               <h3>{d.name}</h3>

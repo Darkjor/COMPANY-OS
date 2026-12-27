@@ -88,8 +88,13 @@ test("la guía lleva del huevo al primer campamento sin que nadie explique nada"
   const diario: string[] = [];
   const t0 = Date.now();
   let quieto = 0;
+  const fotos = new Set<string>();
   for (let i = 0; i < 900 && M.app.city().quest < 11; i++) {
     const S = M.nav.fight?.scene;
+    if (S && !S.b.over && !S.ready && S.b.k > 90 && !fotos.has(M.nav.fight!.title)) {
+      fotos.add(M.nav.fight!.title);
+      await foto("batalla-puerta");
+    }
     if (S?.aim) {
       S.down(195, 300);
       S.move(195, 420);
@@ -114,10 +119,6 @@ test("la guía lleva del huevo al primer campamento sin que nadie explique nada"
     diario.push(`${((Date.now() - t0) / 1000).toFixed(0)}s q${M.app.city().quest} ${texto(b).slice(0, 60) || b.getAttribute("aria-label")}`);
     b.click();
     await pasa(250);
-    if (M.nav.fight && !M.nav.fight.scene.b.over && !M.nav.fight.scene.ready && M.nav.fight.scene.b.k > 90 && !L.vista.faltan.has("batalla")) {
-      L.vista.faltan.add("batalla");
-      await foto("batalla-puerta");
-    }
   }
   if (process.env.DIARIO || M.app.city().quest < 11) console.log(diario.join("\n"));
   expect(M.app.city().quest).toBeGreaterThanOrEqual(11);

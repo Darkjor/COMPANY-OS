@@ -53,3 +53,9 @@
   .yesca, .espera { bottom: 124px; }
   .con-hoja .yesca, .con-hoja .espera { left: calc((100vw - 446px) / 2); }
 }
+.alta { background-size: contain, cover !important; background-position: center, center !important; background-repeat: no-repeat; }
+.figura { position: absolute; inset: 0 auto auto 50%; width: 190%; aspect-ratio: 1; transform: translate(-50%, -14%); background-size: 800% 300%; background-position: 0 100%; }
+.baja .figura { transform: translate(-50%, -20%); }
+.tropa, .baja { background-image: radial-gradient(circle at 50% 42%, #57394a, #221a29 72%); }
+.portada { background-image: url("/arte/portada.jpg"); }
+@media (max-width: 859px) and (orientation: portrait) { .portada { background-image: url("/arte/portada-movil.jpg"); } }

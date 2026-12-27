@@ -5,7 +5,7 @@ import { app } from "../app.ts";
 import { ART, dragonArt, url } from "../art.ts";
 import { snd } from "../audio/sound.ts";
 import { Icon } from "./icons.tsx";
-import { bg } from "./kit.tsx";
+import { bg, tall } from "./kit.tsx";
 import { nav } from "./nav.ts";
 
 export function Logo() {
@@ -37,7 +37,7 @@ export function Portada({ enter }: { enter: () => void }) {
     else enter();
   };
   return (
-    <div class="portada" style={{ backgroundImage: `url(${import.meta.env.BASE_URL}arte/portada.jpg)` }}>
+    <div class="portada">
       <Logo />
       <p class="lead">Hace cien inviernos la Bruma se tragó los valles. Queda una montaña, un huevo tibio y tú.</p>
       {mode ? (
@@ -93,7 +93,7 @@ export function Fiesta() {
   return (
     <div class="velo" role="dialog" aria-label={d.name}>
       <div class="cuadro">
-        <div class="imagen" style={bg(url(`dra/${dragonArt(d)}_alta`))} />
+        <div class="imagen alta" style={tall(dragonArt(d))} />
         <div class="dentro">
           <h2>{st === 1 ? `Hola, ${d.name}` : `${d.name} ya es ${STAGES[st]!.name.toLowerCase()}`}</h2>
           <p>{st === 1 ? "Cabe en tus brazos y ya chamuscó una manga. Va a pelear contigo desde hoy: tú le dices dónde soplar." : st === 2 ? "Se le nota de quién es hija. Entra a su Nido y elige su linaje." : st === 3 ? "Cuando pasa volando se callan los pájaros. Su luz llega más lejos en el mapa." : "No queda ninguna como ella arriba de la Bruma."}</p>

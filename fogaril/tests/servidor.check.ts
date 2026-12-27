@@ -7,10 +7,16 @@ import type { City, CityCmd } from "../src/core/types.ts";
 import { siteAt, sitesIn } from "../src/core/world.ts";
 import { handle, soften, type Env } from "../src/server/api.ts";
 import type { CityDoc } from "../src/server/game.ts";
-import { MemStore } from "../src/server/store.ts";
+import { PgStore } from "../src/server/pg.ts";
+import { MemStore, type Store } from "../src/server/store.ts";
+
+/* Con DATABASE_URL las mismas pruebas corren sobre Postgres de verdad (una base solo para pruebas: se vacía en cada una). */
+const PG = process.env.DATABASE_URL ?? "";
+const sql = PG ? (await import("postgres")).default(PG, { max: 6, prepare: false, onnotice: () => undefined }) : null;
+if (PG && !/prueba/.test(PG)) throw new Error("La base de pruebas debe llevar «prueba» en el nombre, para no vaciar una de verdad.");
 
 let now = 1_800_000_000_000;
-let store: MemStore;
+let store: Store;
 let env: Env;
 type R = { err?: string; auth?: boolean; state: State; k: string; map: MapView; ticket: Ticket; reports: Report[]; chat: { text: string; uid: string }[]; [x: string]: unknown };
 let ip = 0;
@@ -35,8 +41,11 @@ class Player {
   }
   /** Atajo de prueba: toca la ciudad guardada. */
   async cheat(fn: (c: City, d: CityDoc) => void): Promise<void> {
-    const r = store.data.get("cty")!.get(this.s.me.uid)!;
-    fn((r.d as CityDoc).c, r.d as CityDoc);
+    await store.tx("trampa", async (t) => {
+      const r = (await t.get<CityDoc>("cty", this.s.me.uid))!;
+      fn(r.d.c, r.d);
+      await t.put("cty", r);
+    });
     await this.do("sync");
   }
   near(k: string, l?: number): { q: number; r: number; l: number } {
@@ -57,9 +66,11 @@ const play = (t: Ticket): unknown[] => {
   return b.orders;
 };
 
-beforeEach(() => {
+const dump = async (): Promise<string> => (store instanceof MemStore ? store.dump() : JSON.stringify(await sql!`select * from fogaril.docs`));
+beforeEach(async () => {
   now = 1_800_000_000_000;
-  store = new MemStore();
+  if (sql) await sql`truncate fogaril.docs`;
+  store = sql ? new PgStore(sql) : new MemStore();
   env = { store, now: () => now };
 });
 
@@ -101,7 +112,7 @@ describe("entrar", () => {
   it("nadie guarda contraseñas ni llaves a la vista", async () => {
     const p = await new Player().join();
     await p.do("protect", { pass: "miclavesecreta" });
-    const all = store.dump();
+    const all = await dump();
     expect(all).not.toContain("miclavesecreta");
     expect(all).not.toContain(p.k);
   });

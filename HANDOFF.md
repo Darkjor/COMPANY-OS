@@ -48,6 +48,7 @@ pasa el texto de los skills con `--append-system-prompt`.
 
 - Qué es: juego de estrategia multijugador para el navegador, en `fogaril/`. No toca nada de `src/`, `web/` ni `hats/`.
 - Qué hay: el motor de batalla y los datos (`fogaril/src/core`) y las herramientas para esculpir y pintar el arte
-  (`fogaril/arte`, en Python con Blender como módulo, `bpy` 4.5.9 y Python 3.11). Todavía no se puede jugar.
-- Qué se probó: `npx tsc --noEmit -p .` dentro de `fogaril/` pasa. Aún no hay pruebas del motor, ni servidor ni pantallas.
+  (`fogaril/arte`, en Python con Blender como módulo, `bpy` 4.5.9 y Python 3.11). El juego ya está completo
+  y continúa en la rama `claude/fogaril-juego`; se va a mudar a su propio repo. Lo que sigue está en `fogaril/HANDOFF.md`.
+- Qué se probó: `npm run revisa` dentro de `fogaril/` pasa (tipos y 44 pruebas).
 - Decisión del dueño: el arte se hace aquí, no con un generador de imágenes. Los dragones son el centro del juego.
