@@ -178,7 +178,7 @@ export class CityScene implements Scene {
     const d = app.city().dragon;
     const y = cy + 26;
     if (!d.born) {
-      const e = ART.anexos.includes("huevo") ? g.img(url("anexos/huevo")) : null;
+      const e = ART.anexos.includes("huevo_nido") ? g.img(url("anexos/huevo_nido")) : null;
       const k = 1 + 0.02 * Math.sin(t * 2.2);
       g.draw(g.glow, cx, y - 40, 330 * k, 260 * k, 0, 0, 1, 1, 0.5, [1, 0.45, 0.15], 1);
       if (e) g.stand(e, cx, y + 26, 118);

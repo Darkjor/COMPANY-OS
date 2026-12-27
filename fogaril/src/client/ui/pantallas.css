@@ -16,7 +16,8 @@
 .yesca h3 { font: 700 24px/1 var(--titulo); margin-bottom: 5px; }
 .yesca .regalo { margin: 9px 0 11px; font-size: 14px; }
 .huevo { display: grid; place-items: center; color: #ff9d3c; }
-.huevo-foto { display: grid; place-items: center; color: #ff9d3c; background: radial-gradient(circle at 50% 55%, #6b2c1c, #120d16 68%) !important; }
+.huevo-foto { background-position: center 40%; }
+.huevo-foto:not([style]) { display: grid; place-items: center; color: #ff9d3c; background: radial-gradient(circle at 50% 55%, #6b2c1c, #120d16 68%); }
 .huevo-foto > .ic { animation: late 2.2s ease-in-out infinite; filter: drop-shadow(0 0 26px #ff7a2a); }
 @keyframes late { 50% { transform: scale(1.06); } }
 .baja span em.cura { color: #8fe0a0; }
