@@ -34,13 +34,14 @@ function Find({ tab }: { tab: number }) {
             {l?.map((x) => (
               <div key={x.id} class="renglon">
                 <span class="sello"><Icon n="cordada" /></span>
-                <span class="crece"><b>{who(x)}</b><small class="linea">{x.n} de 30 · poder {fmt(x.pow)}{x.desc ? ` · ${x.desc}` : ""}</small></span>
+                <span class="crece"><b>{who(x)}</b><small class="linea">{x.inv ? <b class="bueno">Aquí está {x.inv}, quien te invitó. </b> : null}{x.n} de 30 · poder {fmt(x.pow)}{x.desc ? ` · ${x.desc}` : ""}</small></span>
                 <button type="button" class="btn rojo chico" onClick={() => void app.op("corJoin", { id: x.id }).then((r) => r.msg && app.toast(r.msg))}>{x.open ? "Entrar" : "Pedir"}</button>
               </div>
             ))}
             {l && !l.length ? <p class="vacio">Todavía no hay ninguna en este mundo. Funda la primera.</p> : null}
             {l ? null : <p class="vacio">Preguntando en la montaña…</p>}
           </div>
+          {app.local ? null : <button type="button" class="btn claro ancho bloque" onClick={() => nav.open({ k: "invita" }, true)}><Icon n="gente" s={20} />Invitar a alguien a este mundo</button>}
         </>
       ) : (
         <form class="pila" onSubmit={(e) => { e.preventDefault(); void app.op("corNew", { name, tag }).then((r) => !r.err && (snd.play("victoria"), nav.open({ k: "cordada" }))); }}>
@@ -107,16 +108,18 @@ function Mine({ tab, id }: { tab: number; id: string }) {
                   <span class="crece"><b>{m.name}</b><small class="linea">{ROLES[m.role]} · {ago(m.seen)}</small></span>
                   <span class="num">{fmt(m.pow)}</span>
                 </button>
-                {open === m.uid && m.uid !== s.me.uid && role > m.role ? (
+                {open === m.uid && m.uid !== s.me.uid ? (
                   <div class="botones bajo">
+                    <button type="button" class="btn claro chico" onClick={() => void nav.meet({ uid: m.uid })}><Icon n="mapa" s={18} />Ver su ciudad</button>
                     {role === 2 ? <button type="button" class="btn claro chico" onClick={() => act("corRole", { uid: m.uid, role: m.role ? 0 : 1 })}>{m.role ? "Quitar rango" : "Hacer oficial"}</button> : null}
                     {role === 2 ? <Sure c="chico" ask="¿Pasar la guía?" go={() => act("corRole", { uid: m.uid, role: 2 })}>Que guíe</Sure> : null}
-                    <Sure c="chico" ask="¿Sacar?" go={() => act("corLeave", { uid: m.uid })}>Sacar</Sure>
+                    {role > m.role ? <Sure c="chico" ask="¿Sacar?" go={() => act("corLeave", { uid: m.uid })}>Sacar</Sure> : null}
                   </div>
                 ) : null}
               </div>
             ))}
           </div>
+          {app.local ? null : <button type="button" class="btn verde ancho bloque" onClick={() => nav.open({ k: "invita" }, true)}><Icon n="gente" s={20} />Invitar a alguien</button>}
           {role === 2 ? <Edit v={v} save={(desc, o) => act("corEdit", { desc, open: o })} /> : null}
           <div class="bloque"><Sure ask="¿Salir de la Cordada?" go={() => void app.op("corLeave").then(() => nav.open({ k: "cordada" }))}>Salir de la Cordada</Sure></div>
         </>
@@ -174,6 +177,7 @@ function Chat({ ch }: { ch: "w" | "c" }) {
           {m.text}
           {open === m.id ? (
             <span class="botones bajo">
+              <button type="button" class="btn claro chico" onClick={() => void nav.meet({ uid: m.uid })}>Ver su ciudad</button>
               <button type="button" class="btn claro chico" onClick={() => void app.op("flag", { id: m.id }).then(() => app.toast("Gracias. Lo vamos a revisar."))}>Reportar</button>
               <button type="button" class="btn claro chico" onClick={() => void app.op("mute", { uid: m.uid, on: true })}>Silenciar</button>
             </span>
@@ -189,6 +193,38 @@ function Chat({ ch }: { ch: "w" | "c" }) {
   );
 }
 
+/* ------------------------------------------------------------------- invitación */
+
+/** El enlace que trae a alguien a este mismo mundo. */
+export function Invita() {
+  const url = app.link();
+  const [ok, set] = useState(false);
+  const box = useRef<HTMLInputElement>(null);
+  const copy = async (): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(url);
+      set(true);
+    } catch {
+      // sin permiso para copiar: se deja marcado para que lo copie la persona
+      box.current?.select();
+      app.toast("Mantén presionado el enlace para copiarlo.");
+    }
+  };
+  const share = (): void => void navigator.share({ title: "Fogaril", text: "Sube a mi montaña. Aquí te guardo lugar:", url }).catch(() => undefined);
+  return (
+    <Sheet title="Invitar" foot={"share" in navigator ? <button type="button" class="btn rojo ancho" onClick={share}><Icon n="enviar" s={20} />Compartir enlace</button> : <button type="button" class="btn rojo ancho" onClick={() => void copy()}><Icon n={ok ? "si" : "copiar"} s={20} />{ok ? "Copiado" : "Copiar enlace"}</button>}>
+      <div class="pila">
+        <p>Quien abra este enlace llega a <b>{app.s!.world.name}</b>, tu mismo mundo. Si estás en una Cordada, la va a ver hasta arriba de la lista.</p>
+        <div class="fila">
+          <input ref={box} class="campo crece" readOnly value={url} aria-label="Enlace para invitar" onFocus={(e) => e.currentTarget.select()} />
+          <button type="button" class="mm" aria-label="Copiar enlace" onClick={() => void copy()}><Icon n={ok ? "si" : "copiar"} s={20} /></button>
+        </div>
+        <Tell n="info">Cada mundo tiene lugares contados. Cuando el tuyo se llene, el enlace lleva a otro.</Tell>
+      </div>
+    </Sheet>
+  );
+}
+
 /* --------------------------------------------------------------- clasificación */
 
 export function Rango() {
@@ -201,11 +237,12 @@ export function Rango() {
     <Sheet title="Clasificación" tabs={["Ciudades", "Cordadas"]} tab={t} onTab={setT}>
       <div class="lista">
         {rows.map((x, i) => (
-          <div key={x.id} class={`renglon ${x.me ? "elegido" : ""}`}>
+          <button key={x.id} type="button" class={`renglon ${x.me ? "elegido" : ""}`} disabled={!!t} onClick={() => void nav.meet({ uid: x.id })}>
             <span class={`sello ${i < 3 ? "oro" : ""}`}><b class="num">{i + 1}</b></span>
             <span class="crece"><b>{x.name}</b><small class="linea">{x.note}</small></span>
             <b class="num">{fmt(x.val)}</b>
-          </div>
+            {t ? null : <Icon n="der" s={18} />}
+          </button>
         ))}
         {v && !rows.length ? <p class="vacio">Aquí no hay nadie todavía.</p> : null}
         {v ? null : <p class="vacio">Contando…</p>}
@@ -236,7 +273,8 @@ export function Toll({ r }: { r: Report }) {
   return (
     <div class="pila">
       {storyOf(r.text) ? <p>{storyOf(r.text)}</p> : null}
-      {r.sent && armyCount(r.sent) ? <div><b>{r.k === "def" || r.k === "saqueo" ? "Llegaron" : "Pelearon"}</b><Squad a={r.sent} dead={r.k === "def" || r.k === "saqueo" ? undefined : r.dead} hurt={r.k === "def" || r.k === "saqueo" ? undefined : r.hurt} /></div> : null}
+      {r.sent && armyCount(r.sent) ? <div><b>{r.k === "def" || r.k === "saqueo" ? "Defendieron" : r.dead ? "Pelearon" : "Llegaron"}</b><Squad a={r.sent} dead={r.dead} hurt={r.hurt} /></div> : null}
+      {r.ally && armyCount(r.ally) ? <div><b>Quienes te ayudaron</b><Squad a={r.ally} dead={r.allyDead} /></div> : null}
       {r.foe && armyCount(r.foe) ? <div><b>Enfrente</b><Squad a={r.foe} dead={r.foeDead} /></div> : null}
       {lost && best.length ? <Tell n="ojo" c="oro">Contra ellos sirven más: {list(best.map((u) => TROOPS[u].name.toLowerCase()))}. O los arqueros justos, que el pronóstico te dice cuántos son.</Tell> : null}
       {dead || hurt ? <Tell n="cruz" c={dead ? "rojo" : ""}>{dead ? `Cayeron ${full(dead)}. ` : ""}{hurt ? `A la Enfermería llegaron ${full(hurt)}.` : ""}</Tell> : null}

@@ -92,16 +92,21 @@ function bell(f: number, secs: number): Float32Array {
   for (let k = 0; k < 60; k++) out[k]! *= k / 60;
   return out;
 }
-function drum(f0: number, f1: number, secs: number, skin: number): Float32Array {
+/** Tambor de parche. `mid` es el cuerpo del golpe: sin él, un tambor grave no existe en la bocina de un teléfono. */
+function drum(f0: number, f1: number, secs: number, skin: number, mid: number): Float32Array {
   const n = Math.floor(SR * secs);
   const out = new Float32Array(n);
   let ph = 0;
+  let pm = 0;
   let lp = 0;
   for (let k = 0; k < n; k++) {
     const t = k / SR;
-    ph += (TAU * (f1 + (f0 - f1) * Math.exp(-t * 26))) / SR;
+    const fall = Math.exp(-t * 26);
+    ph += (TAU * (f1 + (f0 - f1) * fall)) / SR;
+    pm += (TAU * mid * (1 + 0.45 * fall)) / SR;
     lp += ((Math.random() * 2 - 1) - lp) * 0.22;
-    out[k] = Math.tanh((Math.sin(ph) * Math.exp((-t * 4.6) / secs) + 0.35 * Math.sin(ph * 1.58) * Math.exp((-t * 9) / secs) + lp * skin * Math.exp(-t * 55)) * 1.5) * 0.8;
+    const body = 0.5 * Math.sin(pm) * Math.exp(-t * 17) + 0.28 * Math.sin(pm * 1.47) * Math.exp(-t * 27);
+    out[k] = Math.tanh((Math.sin(ph) * Math.exp((-t * 4.6) / secs) + 0.35 * Math.sin(ph * 1.58) * Math.exp((-t * 9) / secs) + body + lp * skin * (Math.exp(-t * 55) + 0.3 * Math.exp(-t * 16))) * 1.5) * 0.8;
   }
   return out;
 }
@@ -119,11 +124,14 @@ function roar(secs: number, f0: number, size: number): Float32Array {
   const F: [number, number, number][] = [[430 / size, 0.985, 1], [980 / size, 0.975, 0.75], [2300 / size, 0.96, 0.4]];
   const s = F.map(() => [0, 0]);
   let rough = 0;
+  let to = 0;
   for (let k = 0; k < n; k++) {
     const t = k / n;
     const open = Math.sin(Math.min(1, t * 1.25) * Math.PI) ** 0.6;
     const f = f0 * (0.72 + 0.62 * Math.sin(Math.min(1, t * 1.5) * Math.PI) ** 1.4 - 0.2 * t);
-    if (k % 90 === 0) rough = Math.random() * 2 - 1;
+    // tiembla sin saltos: un cambio de golpe se oye como chasquido
+    if (k % 90 === 0) to = Math.random() * 2 - 1;
+    rough += (to - rough) * 0.03;
     let x = 0;
     for (let v = 0; v < 4; v++) {
       ph[v] = (ph[v]! + (f * det[v]! * (1 + rough * 0.05)) / SR) % 1;
@@ -147,7 +155,7 @@ function roar(secs: number, f0: number, size: number): Float32Array {
 /* ---------------------------------------------------------------------- aparato */
 
 /** Cada cuánto puede repetirse un sonido de batalla, en segundos. */
-const REST: Partial<Record<Sfx, number>> = { flecha: 0.11, arpon: 0.14, fuego: 0.16, boom: 0.12, golpe: 0.09, alza: 0.9, bala: 0.25, muro: 1, panico: 1 };
+const REST: Partial<Record<Sfx, number>> = { flecha: 0.11, arpon: 0.14, fuego: 0.16, boom: 0.12, golpe: 0.09, cae: 0.13, alza: 0.9, bala: 0.25, muro: 1, panico: 1 };
 
 class Sound {
   vol = { m: 0.6, s: 0.8 };
@@ -203,12 +211,17 @@ class Sound {
     const out = c.createGain();
     out.gain.value = 0.62;
     lim.connect(out).connect(soft).connect(c.destination);
+    // por debajo de esto nada se oye y solo gasta fuerza
+    const low = c.createBiquadFilter();
+    low.type = "highpass";
+    low.frequency.value = 34;
+    low.connect(lim);
     this.mus = c.createGain();
     this.sfx = c.createGain();
     this.mus.gain.value = this.vol.m * 0.9;
     this.sfx.gain.value = this.vol.s;
-    this.mus.connect(lim);
-    this.sfx.connect(lim);
+    this.mus.connect(low);
+    this.sfx.connect(low);
     // sala de piedra
     const ir = c.createBuffer(2, Math.floor(c.sampleRate * 1.9), c.sampleRate);
     for (let ch = 0; ch < 2; ch++) {
@@ -225,7 +238,7 @@ class Sound {
     this.wet = c.createGain();
     this.wet.gain.value = 0.85;
     this.wet.connect(conv);
-    conv.connect(lim);
+    conv.connect(low);
   }
   set(k: "m" | "s", v: number): void {
     this.vol[k] = v;
@@ -356,7 +369,7 @@ class Sound {
     this.send(g, 0.6, to);
   }
   private drumAt(k: "gran" | "medio" | "marco" | "seco", t: number, v: number, to: AudioNode, pan = 0): void {
-    const m: Record<string, [number, number, number, number]> = { gran: [150, 47, 1.1, 0.9], medio: [210, 84, 0.55, 1], marco: [190, 92, 0.42, 1.5], seco: [420, 190, 0.16, 2] };
+    const m: Record<string, [number, number, number, number, number]> = { gran: [150, 47, 1.1, 0.9, 310], medio: [210, 84, 0.55, 1, 400], marco: [190, 92, 0.42, 1.5, 460], seco: [420, 190, 0.16, 2, 760] };
     this.hit(this.buf(`tambor${k}`, () => drum(...m[k]!)), t, v * (0.92 + Math.random() * 0.16), to, { pan, wet: v * 0.35, rate: 0.985 + Math.random() * 0.03 });
   }
   /** Ruido con filtro que se mueve: viento, fuego, flechas, telas. */
@@ -583,15 +596,15 @@ class Sound {
     const to = this.sfx;
     switch (k) {
       case "toque":
-        this.gust(t, 0.04, 0.22 * v, 2300, 900, 1.2, to);
-        this.tone(t, 0.07, 0.16 * v, 520, 260, "sine", to);
+        this.gust(t, 0.05, 0.42 * v, 2300, 900, 1.2, to);
+        this.tone(t, 0.08, 0.3 * v, 560, 300, "sine", to);
         return;
       case "abre":
-        this.gust(t, 0.2, 0.13 * v, 700, 2600, 0.8, to, { a: 0.05 });
+        this.gust(t, 0.22, 0.42 * v, 700, 2600, 0.8, to, { a: 0.05 });
         return;
       case "error":
-        this.tone(t, 0.16, 0.22 * v, 170, 110, "triangle", to);
-        this.tone(t + 0.11, 0.2, 0.2 * v, 140, 90, "triangle", to);
+        this.tone(t, 0.16, 0.3 * v, 340, 220, "triangle", to);
+        this.tone(t + 0.11, 0.2, 0.28 * v, 280, 180, "triangle", to);
         return;
       case "construye":
         for (const d of [0, 0.17, 0.34]) {
@@ -614,9 +627,9 @@ class Sound {
         this.drumAt("marco", t + 0.02, 0.4 * v, to);
         return;
       case "estudia":
-        this.gust(t, 0.26, 0.16 * v, 1200, 4200, 0.9, to, { a: 0.1 });
-        this.gust(t + 0.2, 0.12, 0.12 * v, 3000, 1500, 0.9, to);
-        this.ring("E5", t + 0.22, 0.2 * v, to);
+        this.gust(t, 0.26, 0.3 * v, 1200, 4200, 0.9, to, { a: 0.1 });
+        this.gust(t + 0.2, 0.12, 0.22 * v, 3000, 1500, 0.9, to);
+        this.ring("E5", t + 0.22, 0.32 * v, to);
         return;
       case "marcha":
         this.drumAt("medio", t, 0.6 * v, to);
@@ -666,23 +679,27 @@ class Sound {
     const r = Math.random();
     switch (k) {
       case "flecha":
-        for (let i = 0; i < 2 + v * 4; i++) this.gust(t + Math.random() * 0.13, 0.2 + r * 0.1, 0.12 * v, 1700 + Math.random() * 900, 4600, 3.4, to, { a: 0.03, pan: p });
-        this.string("D3", t, 0.13 * v, to, p);
+        for (let i = 0; i < 2 + v * 4; i++) this.gust(t + Math.random() * 0.13, 0.2 + r * 0.1, 0.42 * v, 1700 + Math.random() * 900, 4600, 3.4, to, { a: 0.03, pan: p });
+        this.string("D3", t, 0.22 * v, to, p);
+        this.gust(t, 0.03, 0.3 * v, 1900, 900, 1.2, to, { a: 0.002, pan: p });
         return;
       case "arpon":
-        this.gust(t, 0.28, 0.17 * v, 900, 2500, 2.6, to, { a: 0.04, pan: p });
-        this.tone(t, 0.12, 0.12 * v, 180, 90, "triangle", to);
+        this.gust(t, 0.28, 0.6 * v, 900, 2500, 2.6, to, { a: 0.04, pan: p });
+        this.tone(t, 0.14, 0.34 * v, 420, 160, "triangle", to);
+        this.gust(t, 0.05, 0.4 * v, 1500, 700, 1, to, { pan: p });
         return;
       case "fuego":
-        this.gust(t, 0.45, 0.2 * v, 500, 1500, 0.9, to, { a: 0.08, pan: p });
+        this.gust(t, 0.5, 0.75 * v, 500, 1700, 0.9, to, { a: 0.08, pan: p, wet: 0.15 });
+        this.tone(t, 0.3, 0.16 * v, 330, 520, "sine", to, 0.3);
         return;
       case "bala":
-        this.gust(t, 0.6, 0.3 * v, 900, 300, 0.8, to, { a: 0.05, wet: 0.2 });
+        this.gust(t, 0.6, 0.55 * v, 1300, 380, 0.8, to, { a: 0.05, wet: 0.2 });
         this.tone(t, 0.3, 0.2 * v, 130, 60, "sine", to);
         return;
       case "boom":
         this.tone(t, 0.5, 0.55 * v, 120, 38, "sine", to, 0.2);
         this.gust(t, 0.42, 0.4 * v, 1500, 180, 0.7, to, { type: "lowpass", wet: 0.25, pan: p * 0.5 });
+        this.gust(t, 0.3, 0.85 * v, 1100, 360, 0.8, to, { a: 0.004, wet: 0.2, pan: p * 0.5 });
         return;
       case "aliento":
         this.hit(this.buf("rugidito", () => roar(0.8, 96, 0.9)), t, 0.35 * v, to, { wet: 0.25 });
@@ -702,18 +719,22 @@ class Sound {
       case "picado":
         this.tone(t, 0.9, 0.9 * v, 105, 30, "sine", to, 0.4);
         this.gust(t, 1.1, 0.8 * v, 2200, 110, 0.6, to, { type: "lowpass", wet: 0.5 });
+        this.gust(t, 0.5, 0.7 * v, 1500, 420, 0.7, to, { a: 0.004, wet: 0.4 });
         this.drumAt("gran", t, 1 * v, to);
         return;
       case "golpe":
-        this.hit(this.buf("acero", () => bell(2480, 1.1)), t, 0.14 * v, to, { rate: 0.7 + r * 0.7, pan: p, wet: 0.06 });
-        this.gust(t, 0.05, 0.3 * v, 3800, 1500, 1, to, { pan: p });
+        this.hit(this.buf("acero", () => bell(2480, 1.1)), t, 0.36 * v, to, { rate: 0.7 + r * 0.7, pan: p, wet: 0.1 });
+        this.gust(t, 0.06, 0.75 * v, 3800, 1500, 1, to, { pan: p });
         return;
       case "cae":
-        this.tone(t, 0.14, 0.25 * v, 130, 60, "sine", to);
+        this.tone(t, 0.16, 0.3 * v, 210, 70, "sine", to);
+        this.gust(t, 0.13, 1.5 * v, 1000, 420, 0.8, to, { a: 0.004, pan: p });
         return;
       case "oleada":
         this.horn("D2", t, 1.5, 0.24 * v, to);
         this.horn("A2", t + 0.1, 1.4, 0.15 * v, to);
+        this.horn("D3", t + 0.02, 1.4, 0.13 * v, to);
+        this.horn("A3", t + 0.12, 1.3, 0.07 * v, to);
         this.drumAt("gran", t, 0.8 * v, to);
         this.drumAt("gran", t + 0.5, 0.6 * v, to);
         return;
@@ -721,12 +742,12 @@ class Sound {
         for (let i = 0; i < 9; i++) {
           const d = i * 0.08 + Math.random() * 0.06;
           this.tone(t + d, 0.4, 0.45 * v, 90 + Math.random() * 60, 34, "sine", to, 0.2);
-          this.gust(t + d, 0.3, 0.4 * v, 900 + Math.random() * 900, 160, 0.8, to, { pan: Math.random() - 0.5, wet: 0.2 });
+          this.gust(t + d, 0.3, 0.7 * v, 900 + Math.random() * 900, 340, 0.8, to, { pan: Math.random() - 0.5, wet: 0.2 });
         }
         return;
       case "alza":
-        this.tone(t, 0.9, 0.09 * v, 220, 392, "sine", to, 0.5);
-        this.tone(t + 0.05, 0.9, 0.06 * v, 233, 415, "sine", to, 0.5);
+        this.tone(t, 0.9, 0.26 * v, 294, 523, "sine", to, 0.5);
+        this.tone(t + 0.05, 0.9, 0.18 * v, 311, 554, "sine", to, 0.5);
         return;
       case "panico":
         ["A5", "G5", "E5", "C5", "A4"].forEach((n, i) => this.string(n, t + i * 0.06, 0.4 * v, to, p));
@@ -734,7 +755,7 @@ class Sound {
         return;
       case "fin":
         this.drumAt("gran", t, 1, to);
-        this.gust(t, 1.2, 0.3, 700, 200, 0.7, to, { wet: 0.4 });
+        this.gust(t, 1.2, 0.5, 1200, 320, 0.7, to, { wet: 0.4 });
     }
   }
 }

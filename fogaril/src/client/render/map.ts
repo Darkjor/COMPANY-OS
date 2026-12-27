@@ -91,6 +91,21 @@ export class MapScene implements Scene {
   center(): [number, number] {
     return cellAt(this.view.x, this.view.y);
   }
+  /** Otra persona u otro mundo: se olvida lo que se veía. */
+  private fresh(wid: string): void {
+    if (this.wid === wid) return;
+    this.wid = wid;
+    this.cities.clear();
+    this.sites.clear();
+    this.asked = null;
+    this.fitted = false;
+    this.size(this.view.W, this.view.H);
+  }
+  /** Apunta una ciudad que está más lejos de lo que ya se pidió. */
+  put(c: CityView): void {
+    this.fresh(app.s!.world.id + app.s!.me.uid);
+    this.cities.set(key(c.q, c.r), c);
+  }
   /** Vuelve a pedir lo que se ve. */
   stale(): void {
     if (this.asked) this.asked.t = 0;
@@ -208,14 +223,7 @@ export class MapScene implements Scene {
   frame(g: GL, t: number, dt: number): void {
     const st = app.s;
     if (!st) return;
-    if (this.wid !== st.world.id + st.me.uid) {
-      this.wid = st.world.id + st.me.uid;
-      this.cities.clear();
-      this.sites.clear();
-      this.asked = null;
-      this.fitted = false;
-      this.size(this.view.W, this.view.H);
-    }
+    this.fresh(st.world.id + st.me.uid);
     void this.ask();
     this.fx.step(dt);
     const v = this.view;

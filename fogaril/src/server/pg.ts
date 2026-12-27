@@ -28,9 +28,10 @@ const over = (q: Sql): Tx => ({
       where += ` and ${s.replace("?", `$${v.length}`)}`;
     };
     if (f.w !== undefined) add("w = ?", f.w);
-    if (Array.isArray(f.a)) add("a = any(?::text[])", f.a);
-    else if (f.a !== undefined) add("a = ?", f.a);
-    if (f.b !== undefined) add("b = ?", f.b);
+    for (const c of ["a", "b"] as const) {
+      const x = f[c];
+      if (x !== undefined) add(Array.isArray(x) ? `${c} = any(?::text[])` : `${c} = ?`, x);
+    }
     if (f.min !== undefined) add("n >= ?", Math.round(f.min));
     if (f.max !== undefined) add("n <= ?", Math.round(f.max));
     v.push(f.limit ?? 500);

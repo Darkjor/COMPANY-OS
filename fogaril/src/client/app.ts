@@ -1,12 +1,12 @@
 /** Estado del juego en el navegador: habla con el servidor, adelanta lo que se puede y se corrige con la respuesta. */
 import type { Order } from "../core/battle.ts";
 import { advance, applyCity } from "../core/city.ts";
-import type { CorRow, CorView, MapView, Msg, RankRow, Report, State, Ticket } from "../core/net.ts";
+import type { CityView, CorRow, CorView, MapView, Msg, RankRow, Report, State, Ticket } from "../core/net.ts";
 import { GameError, type BuildingId, type City, type CityCmd, type CityEvent, type KnowId } from "../core/types.ts";
 
 type Reply = {
   err?: string; auth?: boolean; state?: State; k?: string; ev?: CityEvent[]; map?: MapView; ticket?: Ticket; report?: Report; win?: boolean; reports?: Report[];
-  chat?: Msg[]; rank?: RankRow[]; cors?: CorRow[]; cor?: CorView | null; msg?: string; helped?: number; code?: string; bye?: boolean; march?: string; cfg?: Ticket["cfg"]; orders?: Order[];
+  chat?: Msg[]; rank?: RankRow[]; cors?: CorRow[]; cor?: CorView | null; msg?: string; helped?: number; code?: string; bye?: boolean; march?: string; cfg?: Ticket["cfg"]; orders?: Order[]; city?: CityView;
 };
 type Send = (b: Record<string, unknown>) => Promise<Reply>;
 
@@ -111,8 +111,20 @@ class App {
       return false;
     }
   }
-  hasSession(): boolean {
-    return !!saved.get("llave") || !!saved.get("llave-practica");
+  /** El enlace de quien te invitó («mundo.persona»), guardado hasta que entres. */
+  get con(): string {
+    return saved.get("con");
+  }
+  /** Se lee una vez y se quita de la dirección, para que no viaje si se comparte la página. */
+  readLink(): void {
+    const c = new URLSearchParams(location.search).get("con") ?? "";
+    if (!c) return;
+    if (/^m\d+\.[a-z0-9]{8,40}$/.test(c)) saved.set("con", c);
+    history.replaceState(null, "", location.pathname + location.hash);
+  }
+  /** El enlace para que alguien llegue a este mismo mundo. */
+  link(): string {
+    return this.s ? `${location.origin}${location.pathname}?con=${this.s.world.id}.${this.s.me.uid}` : "";
   }
   async resume(): Promise<boolean> {
     const k = saved.get("llave");
@@ -140,11 +152,13 @@ class App {
     this.local = local;
     this.send = local ? await openLocal() : remote;
     try {
-      const r = await this.send({ op: "guest" });
+      const r = await this.send({ op: "guest", ...(local ? {} : { con: this.con }) });
       if (!r.k || !r.state) return r.err ?? "No se pudo crear la partida.";
       this.k = r.k;
       saved.set(local ? "llave-practica" : "llave", r.k);
+      if (!local) saved.set("con", "");
       this.start(r.state);
+      if (r.msg) this.toast(r.msg);
       return "";
     } catch {
       return "No hay conexión con el servidor. Revisa tu internet.";
@@ -168,6 +182,11 @@ class App {
   }
   private start(s: State): boolean {
     this.take(s);
+    // quien ya tiene ciudad no se muda por abrir un enlace
+    if (!this.local && this.con) {
+      if (!this.con.startsWith(`${s.world.id}.`)) this.toast("Ese enlace es de otro mundo. Tu ciudad sigue en este.");
+      saved.set("con", "");
+    }
     this.plan();
     return true;
   }

@@ -193,6 +193,7 @@ export class BattleScene implements Scene {
     if (u.s.u === "nacar") return;
     this.corpses.push({ x: f.x, y: f.y, u: u.s.u, row: f.row, flip: f.flip, t: this.t, k: u.s.role === "mole" || u.s.role === "jefe" ? 9 : 5, dye: this.dye(u) });
     if (this.corpses.length > 260) this.corpses.shift();
+    this.hear("cae", u.s.role === "mole" || u.s.role === "jefe" ? 1 : 0.5);
     const cold = u.s.side === 1 && u.s.u !== "recluta" && !(u.s.u in ART.uni && this.isOurs(u.s.u));
     for (let i = 0; i < 2; i++) this.fx.put({ x: f.x + rnd(-0.4, 0.4), y: f.y, z: rnd(0.3, 1.4), vx: rnd(-1, 1), vy: rnd(-1, 1), vz: rnd(0.4, 2), life: rnd(0.5, 1.1), s0: 0.8, s1: 2.6, c0: cold ? [0.42, 0.62, 0.56] : [0.62, 0.55, 0.5], a: 0.4, drag: 2 });
   }
@@ -656,7 +657,7 @@ export class BattleScene implements Scene {
     else if (s.fighting && f.sp < 1.6 && s.role !== "carga") {
       const p = ((this.t + f.late * 3) % f.per) / f.per;
       fr = p < 0.54 ? 4 + Math.floor(p / 0.18) : 0;
-      if (p < 0.02 && Math.random() < 0.05) this.hear("golpe", 0.5);
+      if (p < 0.02 && Math.random() < 0.1) this.hear("golpe", 0.5);
     } else if (f.sp > 0.35) fr = Math.floor(f.ph) % 4;
     let col: Color | null = null;
     if (s.burnK > 0) col = [1.25, 0.82, 0.66];

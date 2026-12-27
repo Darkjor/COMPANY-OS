@@ -38,6 +38,9 @@ export interface Report {
   hurt?: Army;
   foe?: Army;
   foeDead?: Army;
+  /** Tropa prestada que peleó de este lado. */
+  ally?: Army;
+  allyDead?: Army;
   loot?: Cost;
   xp?: number;
   dragon?: number;
@@ -73,7 +76,7 @@ export interface MapView { cities: CityView[]; sites: SiteView[]; at: number }
 export interface Ask { id: string; uid: string; name: string; what: string; l: number; t1: number; by: string[] }
 export interface Member { uid: string; name: string; role: number; pow: number; seen: number }
 export interface CorView { id: string; name: string; tag: string; desc: string; open: boolean; pow: number; mem: Member[]; req: { uid: string; name: string; pow: number }[]; asks: Ask[] }
-export interface CorRow { id: string; name: string; tag: string; desc: string; open: boolean; pow: number; n: number }
+export interface CorRow { id: string; name: string; tag: string; desc: string; open: boolean; pow: number; n: number; /** Aquí está quien te pasó el enlace para jugar. */ inv?: string }
 export interface Msg { id: string; t: number; uid: string; name: string; tag: string; text: string }
 export interface RankRow { uid: string; name: string; tag: string; val: number; fort: number }
 export interface Outcome { win: boolean; report: Report; state: State }

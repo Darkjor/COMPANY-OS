@@ -3,6 +3,7 @@ edificio encaja en su lugar.
 
 python ciudad.py base salida [px]            el risco vacío
 python ciudad.py edificio:nivel salida [px]  un edificio recortado, con su sombra
+python ciudad.py sombras salida casas:1,…    repasa la orilla de la sombra de los que ya están dibujados
 """
 import json
 import math
@@ -379,43 +380,42 @@ def suelo_liso(x0, x1, y0, y1, paso=0.2):
     return ob
 
 
-def limpia_sombra(im, borde=26):
+def limpia_sombra(im, obra, borde=26):
     """La sombra suave y lejana estorba: se quita la penumbra floja y se desvanece hacia la orilla del recorte."""
     A = np.asarray(im).astype(F)
     a = A[..., 3] / 255
-    solo = A[..., :3].max(-1) < 26
+    solo = obra < 0.02
     b = np.where(solo, np.clip((a - 0.16) / 0.84, 0, 1) * 0.92, a)
     H, W = a.shape
     Y, X = np.mgrid[0:H, 0:W]
     d = np.minimum(np.minimum(X, W - 1 - X), np.minimum(Y, H - 1 - Y)) / borde
     b = np.where(solo, b * np.clip(d, 0, 1), b)
     A[..., 3] = b * 255
-    A[solo, :3] = (18, 12, 24)
     return Image.fromarray(A.clip(0, 255).astype(np.uint8))
 
 
-def pega_sombra(im, lejos):
-    """Para la muralla: el terreno también se da sombra a sí mismo y deja manchas sueltas. Solo se queda la que toca la obra."""
+def orilla_sombra(im, obra, suelo, px, lejos=0.0):
+    """La sombra se corta donde se acaba el pedazo de terreno que la recibe y deja escalones: ahí se desvanece.
+    También se van las manchas sueltas que el terreno se hace a sí mismo. La obra no se toca.
+    lejos: hasta dónde llega la sombra alrededor de la obra (la muralla corre junto al precipicio y la suya va pegada)."""
     from scipy import ndimage as nd
     A = np.asarray(im).astype(F)
     a = A[..., 3] / 255
-    solo = A[..., :3].max(-1) < 40
-    obra = ~solo & (a > 0.35)
-    # motas de otro color lejos de la obra también son sombra
-    n, k = nd.label(nd.binary_dilation(obra, iterations=3))
-    m = np.bincount(n.ravel(), obra.ravel())
-    obra &= np.isin(n, np.flatnonzero(m > m[1:].max() * 0.02)) if k > 1 else True
-    solo = solo | (~obra & (nd.distance_transform_edt(~obra) > 2.5))
-    # sombras que tocan la obra
-    n, _ = nd.label(solo & (a > 0.04) | obra)
-    toca = np.isin(n, np.unique(n[obra]))
-    d = nd.distance_transform_edt(~obra)
-    f = np.clip((lejos - d) / (lejos * 0.72), 0, 1)
-    f = f * f * (3 - 2 * f)
+    solo = obra < 0.02
+    fuera = (suelo < 0.5) & solo
+    f = _suave(nd.distance_transform_edt(~fuera), 0.0, px * 0.008)
+    s = np.where(solo, a, 0) * f
+    if lejos:
+        s *= 1 - _suave(nd.distance_transform_edt(solo), lejos * 0.28, lejos)
+    # manchas que no tocan la obra
+    n, k = nd.label((s > 0.05) | (obra > 0.3))
+    toca = np.zeros(k + 1, bool)
+    toca[np.unique(n[nd.binary_dilation(obra > 0.3, iterations=3)])] = True
+    s = np.where(toca[n], s, 0)
     # se suaviza sin contar la obra, para que no quede un filo claro alrededor
-    g = lejos * 0.05
-    b = np.where(solo, nd.gaussian_filter(np.where(solo & toca, a, 0) * f, g) / np.maximum(nd.gaussian_filter(solo.astype(F), g), 0.05), a)
-    A[..., 3] = b * 255
+    g = px * 0.0007
+    s = nd.gaussian_filter(s, g) / np.maximum(nd.gaussian_filter(solo.astype(F), g), 0.05)
+    A[..., 3] = np.where(solo, s, a) * 255
     A[solo, :3] = (18, 12, 24)
     return Image.fromarray(A.clip(0, 255).astype(np.uint8))
 
@@ -425,11 +425,9 @@ def recorta(im, m=3):
     return (max(0, b[0] - m), max(0, b[1] - m), min(im.width, b[2] + m), min(im.height, b[3] + m))
 
 
-def main_edificio(que, sal, px, tmp, muestras=40):
-    """Un edificio con su sombra, recortado; apunta en el .json dónde va dentro de la escena."""
+def arma(b, t):
+    """Monta un edificio en su lugar, con el terreno que recibe su sombra."""
     import edificios as Ed
-    b, t = que.split(":")
-    t = int(t)
     x, y, z, r = LUGAR[b if b != "andamio" else "cuartel"]
     reset()
     limpia_materiales()
@@ -445,16 +443,16 @@ def main_edificio(que, sal, px, tmp, muestras=40):
             (Ed.andamio if b == "andamio" else Ed.EDIFICIOS[b])(k, 4.0 if b == "andamio" else t)
         caja = (x - r * 1.0, x + r * 1.9, y - r * 1.05, y + r * 1.7)
     obs = k.objetos(b)
-    k.luces()
     if b != "andamio":
-        suelo_liso(*caja)
+        piso = suelo_liso(*caja)
     else:
-        pl = kit._malla("suelo", np.array([(-12, -12, 0), (12, -12, 0), (12, 12, 0), (-12, 12, 0)], F), np.arange(4, dtype=np.int32), np.array([4], np.int32), np.zeros((4, 2), F), "tierra", False)
-        pl.is_shadow_catcher = True
-    camara_ciudad(px)
-    sol()
-    sc = ajusta(muestras)
-    # solo se dibuja el pedazo que ocupa
+        piso = kit._malla("suelo", np.array([(-12, -12, 0), (12, -12, 0), (12, 12, 0), (-12, 12, 0)], F), np.arange(4, dtype=np.int32), np.array([4], np.int32), np.zeros((4, 2), F), "tierra", False)
+        piso.is_shadow_catcher = True
+    return k, obs, piso, (x, y, z)
+
+
+def encuadra(sc, obs, px):
+    """Solo se dibuja el pedazo que ocupa la obra."""
     P = np.vstack([np.array([v.co[:] for v in o.data.vertices][:: max(1, len(o.data.vertices) // 6000)]) for o in obs])
     H = px * ALTO / ANCHO
     u, v = a_px(P[:, 0], P[:, 1], P[:, 2], px)
@@ -462,35 +460,91 @@ def main_edificio(que, sal, px, tmp, muestras=40):
     sc.render.use_border = True
     sc.render.border_min_x, sc.render.border_max_x = max(0, (u.min() - m) / px), min(1, (u.max() + m * 1.6) / px)
     sc.render.border_min_y, sc.render.border_max_y = max(0, 1 - (v.max() + m) / H), min(1, 1 - (v.min() - m) / H)
+
+
+def mascaras(obs, piso, ruta):
+    """Dos pasadas rápidas sin color: qué tapa la obra (lo que el terreno no esconde) y hasta dónde llega el suelo."""
+    cy = bpy.context.scene.cycles
+    antes = cy.samples, cy.use_denoising, cy.max_bounces
+    cy.samples, cy.use_denoising, cy.max_bounces = 6, False, 0
+    piso.is_shadow_catcher, piso.is_holdout = False, True
+    obra = np.asarray(dispara(ruta).getchannel("A")).astype(F) / 255
+    piso.is_holdout = False
+    for o in obs:
+        o.hide_render = True
+    suelo = np.asarray(dispara(ruta).getchannel("A")).astype(F) / 255
+    for o in obs:
+        o.hide_render = False
+    piso.is_shadow_catcher = True
+    cy.samples, cy.use_denoising, cy.max_bounces = antes
+    return obra, suelo
+
+
+def main_edificio(que, sal, px, tmp, muestras=40):
+    """Un edificio con su sombra, recortado; apunta en el .json dónde va dentro de la escena."""
+    b, t = que.split(":")
+    t = int(t)
+    k, obs, piso, (x, y, z) = arma(b, t)
+    k.luces()
+    camara_ciudad(px)
+    sol()
+    sc = ajusta(muestras)
+    encuadra(sc, obs, px)
+    nom = f"{b}{t}" if b != "andamio" else "andamio"
     im = dispara(os.path.join(tmp, f"{b}{t}.png"))
+    obra, suelo = mascaras(obs, piso, os.path.join(tmp, f"{b}{t}.m.png"))
     bx = recorta(im, 0)
-    lim_ = im.crop(bx)
-    lim_ = limpia_sombra(lim_, px * 0.02)
-    if b == "muralla":
-        lim_ = pega_sombra(lim_, px * 0.03)
+    lim_ = limpia_sombra(im.crop(bx), obra[bx[1]:bx[3], bx[0]:bx[2]], px * 0.02)
     im.paste(Image.new("RGBA", im.size, (0, 0, 0, 0)))
     im.paste(lim_, bx[:2])
+    im = orilla_sombra(im, obra, suelo, px, px * 0.03 if b == "muralla" else 0)
     bx = recorta(im)
     im = im.crop(bx)
-    nom = f"{b}{t}" if b != "andamio" else "andamio"
     im.save(os.path.join(sal, nom + ".png"))
     ox, oy = a_px(x, y, z, px)
     fu = [[round(float(c), 1) for c in a_px(q[0], q[1], q[2], px)] + [round(q[3] * px / ANCHO, 1), q[4]] for q in k.fuegos]
     fu = [[round(a - bx[0], 1), round(c - bx[1], 1), r_, f_] for a, c, r_, f_ in fu]
-    json.dump(dict(x=bx[0], y=bx[1], w=im.width, h=im.height, ox=round(ox - bx[0], 1), oy=round(oy - bx[1], 1), px=px, fuego=fu), open(os.path.join(sal, nom + ".json"), "w"))
+    json.dump(dict(x=bx[0], y=bx[1], w=im.width, h=im.height, ox=round(ox - bx[0], 1), oy=round(oy - bx[1], 1), px=px, fuego=fu, limpia=1), open(os.path.join(sal, nom + ".json"), "w"))
     print(nom, im.size, flush=True)
     return im
 
 
+def main_sombras(que, sal, tmp):
+    """Repasa la sombra de un edificio ya dibujado sin volver a dibujarlo: basta montar la escena para saber qué es obra y qué es suelo."""
+    b, t = que.split(":")
+    nom = f"{b}{t}" if b != "andamio" else "andamio"
+    j = json.load(open(os.path.join(sal, nom + ".json")))
+    if j.get("limpia"):
+        return
+    px = j["px"]
+    _, obs, piso, _ = arma(b, int(t))
+    camara_ciudad(px)
+    encuadra(ajusta(1), obs, px)
+    obra, suelo = mascaras(obs, piso, os.path.join(tmp, f"{b}{t}.m.png"))
+    im = Image.new("RGBA", (px, int(px * ALTO / ANCHO)), (0, 0, 0, 0))
+    im.paste(Image.open(os.path.join(sal, nom + ".png")).convert("RGBA"), (j["x"], j["y"]))
+    im = orilla_sombra(im, obra, suelo, px, px * 0.03 if b == "muralla" else 0)
+    bx = recorta(im)
+    im.crop(bx).save(os.path.join(sal, nom + ".png"))
+    dx, dy = bx[0] - j["x"], bx[1] - j["y"]
+    j.update(x=bx[0], y=bx[1], w=bx[2] - bx[0], h=bx[3] - bx[1], ox=round(j["ox"] - dx, 1), oy=round(j["oy"] - dy, 1), limpia=1)
+    j["fuego"] = [[round(q[0] - dx, 1), round(q[1] - dy, 1), *q[2:]] for q in j["fuego"]]
+    json.dump(j, open(os.path.join(sal, nom + ".json"), "w"))
+    print("sombra", nom, flush=True)
+
+
 if __name__ == "__main__":
     que, sal = sys.argv[1], sys.argv[2]
-    px = int(sys.argv[3]) if len(sys.argv) > 3 else PX
+    px = int(sys.argv[3]) if len(sys.argv) > 3 and sys.argv[3].isdigit() else PX
     tmp = os.environ.get("ARTE_TMP", "/tmp/arte")
     os.makedirs(tmp, exist_ok=True)
     os.makedirs(sal, exist_ok=True)
     mu = int(os.environ.get("MUESTRAS", 48))
     if que == "base":
         main_base(sal, px, tmp, mu)
+    elif que == "sombras":
+        for q in sys.argv[3].split(","):
+            main_sombras(q, sal, tmp)
     else:
         for q in que.split(","):
             main_edificio(q, sal, px, tmp, mu)

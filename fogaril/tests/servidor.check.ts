@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Battle } from "../src/core/battle.ts";
-import { HOUR, MIN } from "../src/core/data.ts";
+import { armyCount, HOUR, MIN } from "../src/core/data.ts";
 import { dist } from "../src/core/hex.ts";
 import type { MapView, Report, State, Ticket } from "../src/core/net.ts";
 import type { City, CityCmd } from "../src/core/types.ts";
@@ -26,9 +26,11 @@ const call = async (b: object): Promise<R> => (await handle(env, b, `10.0.0.${ip
 class Player {
   k = "";
   s!: State;
-  async join(): Promise<this> {
-    const r = await call({ op: "guest" });
+  msg = "";
+  async join(con?: string): Promise<this> {
+    const r = await call({ op: "guest", con });
     expect(r.err).toBeUndefined();
+    this.msg = (r.msg as string) ?? "";
     this.k = r.k;
     this.s = r.state;
     return this;
@@ -121,6 +123,62 @@ describe("entrar", () => {
     const all = await dump();
     expect(all).not.toContain("miclavesecreta");
     expect(all).not.toContain(p.k);
+  });
+});
+
+describe("invitar y encontrarse", () => {
+  const link = (p: Player): string => `${p.s.world.id}.${p.s.me.uid}`;
+  it("quien abre tu enlace llega a tu mundo, te enteras y ve tu Cordada hasta arriba", async () => {
+    const a = await new Player().join();
+    await a.cheat((c) => Object.assign(c.bag, { com: 9000, mad: 9000 }));
+    await a.do("corNew", { name: "Cuerda chica", tag: "CH" });
+    const rich = await new Player().join();
+    await rich.cheat((c) => {
+      Object.assign(c.bag, { com: 9000, mad: 9000 });
+      c.b.fortaleza = 9;
+    });
+    await rich.do("corNew", { name: "Los poderosos", tag: "PO" });
+    // aunque el mundo ya no reciba gente nueva, a quien viene invitado sí le toca un lugar
+    await store.tx("cuentas", async (t) => {
+      const w = (await t.get<World>("wld", a.s.world.id))!;
+      await t.put("wld", { ...w, a: "lleno" });
+    });
+    const b = await new Player().join(link(a));
+    expect(b.s.world.id).toBe(a.s.world.id);
+    expect(b.msg).toBe("");
+    const note = await a.last();
+    expect(note).toMatchObject({ k: "nota", title: "Alguien vino por ti", at: [b.s.me.q, b.s.me.r] });
+    const l = (await b.do("cors")).cors as { name: string; inv?: string }[];
+    expect(l.map((x) => x.name)).toEqual(["Cuerda chica", "Los poderosos"]);
+    expect(l[0]!.inv).toBe(a.s.me.name);
+    expect(((await rich.do("cors")).cors as { inv?: string }[]).every((x) => !x.inv)).toBe(true);
+  });
+  it("si ya no cabe nadie o el enlace no sirve, se llega a un mundo abierto", async () => {
+    const a = await new Player().join();
+    await store.tx("cuentas", async (t) => {
+      const w = (await t.get<World>("wld", a.s.world.id))!;
+      await t.put("wld", { ...w, a: "lleno", d: { ...w.d, next: WORLD_MAX } });
+    });
+    const b = await new Player().join(link(a));
+    expect(b.s.world.id).not.toBe(a.s.world.id);
+    expect(b.msg).toMatch(/ya está lleno/);
+    for (const bad of ["m1.nadie-asi", "m999.abcdefgh1234", "x", "m1.", `${a.s.world.id}.bot-${a.s.world.id}-3`]) expect((await new Player().join(bad)).s.me.uid).toBeTruthy();
+  });
+  it("se encuentra a alguien por su nombre o por su número, solo en el mismo mundo", async () => {
+    const a = await new Player().join();
+    const b = await new Player().join();
+    await b.do("name", { name: "Ámbar del Risco" });
+    const x = await a.do("seek", { name: "ámbar DEL risco" });
+    expect(x.city).toMatchObject({ uid: b.s.me.uid, name: "Ámbar del Risco", q: b.s.me.q, r: b.s.me.r });
+    expect((await a.do("seek", { uid: b.s.me.uid })).city).toMatchObject({ uid: b.s.me.uid });
+    expect((await a.do("seek", { name: "Nadie Así" })).err).toMatch(/Nadie se llama/);
+    expect((await a.do("seek", {})).err).toBeTruthy();
+    await store.tx("cuentas", async (t) => {
+      const w = (await t.get<World>("wld", a.s.world.id))!;
+      await t.put("wld", { ...w, a: "lleno" });
+    });
+    const far = await new Player().join();
+    expect((await far.do("seek", { name: "Ámbar del Risco" })).err).toMatch(/Nadie se llama/);
   });
 });
 
@@ -218,7 +276,7 @@ describe("fogariles y Cordadas", () => {
   it("se encienden, dan recursos, se cuidan y cambian de manos", async () => {
     const a = await new Player().join();
     const b = await new Player().join();
-    for (const p of [a, b]) await p.cheat((c) => ((c.troops = { arquero: 600, alabardero: 200 }), (c.b.atalaya = 14), (c.b.fortaleza = 6)));
+    for (const p of [a, b]) await p.cheat((c) => ((c.troops = { arquero: 600, alabardero: 200 }), (c.b.atalaya = 14), (c.b.fortaleza = 6), (c.b.enfermeria = 5)));
     const s = a.near("fogaril", 1);
     await a.do("send", { ...s, army: { arquero: 100 }, stay: true });
     now += 5 * MIN;
@@ -237,8 +295,57 @@ describe("fogariles y Cordadas", () => {
     expect(a.s.city.lit.length).toBe(0);
     expect(a.s.posts.length).toBe(0);
     expect(a.s.city.away).toBe(0);
+    const lost = await a.last();
+    expect([lost.k, lost.title, lost.sent, lost.dead]).toEqual(["nota", siteAt(a.s.world.seed, s.q, s.r)!.name, { arquero: 100 }, { arquero: 100 }]);
+    expect(lost.text).toMatch(/se quedó con este fogaril/);
+    expect(armyCount(lost.hurt ?? {})).toBeGreaterThan(0);
+    expect(lost.replay).toBeTruthy();
     await b.do("quench", { q: s.q, r: s.r });
     expect(b.s.city.lit.length).toBe(0);
+  });
+  it("quien prestó tropa y quien tiene el fogaril se enteran de cómo les fue", async () => {
+    const [a, b, c] = await Promise.all(Array.from({ length: 3 }, () => new Player().join()));
+    for (const p of [a!, b!, c!]) await p.cheat((x) => ((x.b.fortaleza = 6), (x.b.atalaya = 14), (x.b.muralla = 5), (x.b.enfermeria = 5), (x.shield = 0), Object.assign(x.dragon, { born: true, lvl: 20 }), (x.troops = { arquero: 600, alabardero: 200 }), (x.bag = { com: 9000, mad: 9000, pie: 0, hie: 0, asc: 0 })));
+    await a!.do("corNew", { name: "Los Tejos", tag: "TEJ" });
+    await b!.do("corJoin", { id: a!.s.cor!.id });
+    // un fogaril de A con tropa de B, y alguien que no alcanza
+    const s = a!.near("fogaril", 1);
+    await a!.do("send", { ...s, army: { arquero: 100 } });
+    now += 10 * MIN;
+    await a!.do("sync");
+    expect(a!.s.city.lit).toHaveLength(1);
+    expect((await b!.do("send", { q: s.q, r: s.r, army: { arquero: 500, alabardero: 100 } })).err).toBeUndefined();
+    now += 3 * HOUR;
+    expect((await c!.do("send", { ...s, army: { arquero: 60 } })).err).toBeUndefined();
+    now += 30 * MIN;
+    for (const p of [c!, a!, b!]) await p.do("sync");
+    expect((await c!.last()).k).toBe("lose");
+    for (const p of [a!, b!]) expect((await p.last()).text).toMatch(/la guardia no le dejó/);
+    const mine = await b!.last();
+    expect(mine.sent).toEqual({ arquero: 500, alabardero: 100 });
+    expect(armyCount(b!.s.posts[0]!.army)).toBe(600 - armyCount(mine.dead ?? {}));
+    // y ahora en la ciudad de A
+    await b!.do("send", { q: a!.s.me.q, r: a!.s.me.r, army: { arquero: 80 } });
+    now += 30 * MIN;
+    await b!.do("sync");
+    await c!.do("send", { q: a!.s.me.q, r: a!.s.me.r, army: { arquero: 300, alabardero: 150 } });
+    now += 30 * MIN;
+    for (const p of [c!, a!, b!]) await p.do("sync");
+    const [def, ally] = [await a!.last(), await b!.last()];
+    expect(def.k).toBe("def");
+    expect(def.ally).toEqual({ arquero: 80 });
+    expect(def.sent!.arquero).toBe(a!.s.city.troops.arquero! + (def.dead!.arquero ?? 0));
+    expect(ally.title).toBe(`Tu gente con ${a!.s.me.name}`);
+    expect(ally.text).toMatch(/entre todos la defendieron/);
+    expect(ally.sent).toEqual({ arquero: 80 });
+    expect(ally.dead).toEqual(def.allyDead);
+    expect(a!.s.posts.filter((x) => !x.mine).map((x) => x.at.join()).sort()).toEqual([`${s.q},${s.r}`, `${a!.s.me.q},${a!.s.me.r}`].sort());
+    // si se sueltan de la cuerda, la tropa prestada vuelve de todos lados
+    await a!.do("corLeave");
+    now += 30 * MIN;
+    await b!.do("sync");
+    expect(b!.s.posts).toHaveLength(0);
+    expect(b!.s.city.away).toBe(0);
   });
   it("una Cordada se funda, acepta gente, se ayuda y se refuerza", async () => {
     const a = await new Player().join();

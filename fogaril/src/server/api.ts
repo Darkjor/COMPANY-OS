@@ -73,7 +73,27 @@ async function giveToken(t: Tx, A: Account, now: number): Promise<string> {
   return k;
 }
 
-async function guest(env: Env, now: number): Promise<object> {
+/** Lo mismo que limit, pero solo avisa. */
+function calm(id: string, max: number, per: number, now: number): boolean {
+  try {
+    limit(id, max, per, now);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** `con` es «mundo.persona» de quien pasó el enlace: se llega a su mismo mundo mientras quede un lugar. */
+async function guest(env: Env, now: number, con: string): Promise<object> {
+  const [w0 = "", by = ""] = con.split(".");
+  if (/^m\d+$/.test(w0) && by) {
+    try {
+      return await arrive(env, w0, now, by);
+    } catch (e) {
+      if (!(e instanceof GameError)) throw e;
+      return { ...(await guest(env, now, "")), msg: e instanceof FullError ? "El mundo de quien te invitó ya está lleno. Llegaste a otro." : "Ese enlace ya no lleva a nadie. Llegaste a un mundo abierto." };
+    }
+  }
   for (let i = 0; ; i++) {
     const w = await env.store.tx("cuentas", (t) => pickWorld(t, now));
     try {
@@ -84,10 +104,12 @@ async function guest(env: Env, now: number): Promise<object> {
     }
   }
 }
-async function arrive(env: Env, w: string, now: number): Promise<object> {
+async function arrive(env: Env, w: string, now: number, by = ""): Promise<object> {
   const uid = newId();
   return env.store.tx(`mundo:${w}`, async (t) => {
     const g = await Game.open(t, w, now);
+    const host = by ? await g.city(by) : null;
+    if (by && (!host || host.bot !== undefined)) fail("Nadie vive ahí.");
     let name = "";
     for (let i = 0; i < 20 && !name; i++) {
       const n = `Guarda ${1000 + (new DataView(bytes(4).buffer).getUint32(0) % 90_000)}`;
@@ -97,6 +119,10 @@ async function arrive(env: Env, w: string, now: number): Promise<object> {
     const A: Account = { uid, name, w, born: now };
     await t.put<Account>("acc", { id: uid, w: "", a: "", b: w, n: now, d: A });
     const d = await g.found(uid, name, true);
+    if (host) {
+      d.by = host.uid;
+      if (calm(`invita:${host.uid}`, 10, 24 * 3_600_000, now)) await g.report(host.uid, { k: "nota", title: "Alguien vino por ti", text: "Abrió tu enlace y ya encendió su lumbre en este mundo. Pásate a saludar.", at: [d.q, d.r] });
+    }
     if (env.local) for (let i = 0; i < 7; i++) await g.foundBot();
     const k = await giveToken(t, A, now);
     const state = await g.state(d);
@@ -133,7 +159,7 @@ export async function handle(env: Env, raw: unknown, ip = ""): Promise<object> {
     if (op === "ping") return { ok: true, now };
     if (op === "guest" || op === "login" || op === "rescue") {
       if (!env.local) limit(`ip:${ip}:${op}`, op === "guest" ? 30 : 20, 10 * 60_000, now);
-      if (op === "guest") return await guest(env, now);
+      if (op === "guest") return await guest(env, now, str(b.con).slice(0, 60));
       return await login(env, b, now, op === "rescue");
     }
     const k = str(b.k);
@@ -177,7 +203,7 @@ export async function handle(env: Env, raw: unknown, ip = ""): Promise<object> {
 }
 
 /** Lo que no cambia nada: se contesta con una foto, sin esperar turno. */
-const LOOKS = new Set(["sync", "map", "spied", "replay", "chat", "rank", "cors", "cor"]);
+const LOOKS = new Set(["sync", "map", "spied", "replay", "chat", "rank", "cors", "cor", "seek"]);
 async function run(g: Game, d: CityDoc, op: string, b: Body, tok: string): Promise<object> {
   const form = str(b.form) as FormId;
   switch (op) {
@@ -247,9 +273,15 @@ async function run(g: Game, d: CityDoc, op: string, b: Body, tok: string): Promi
       return {};
     }
     case "rank":
-      return { noState: true, rank: await g.rank(), cors: await g.corList() };
+      return { noState: true, rank: await g.rank(), cors: await g.corList(d) };
+    case "seek": {
+      // dónde vive alguien de este mundo: por su número o por su nombre completo
+      const n = line(b.name, 40).toLowerCase();
+      const x = await g.city(str(b.uid).slice(0, 40) || (n && (await g.t.get("nam", n))?.a) || "-");
+      return x ? { noState: true, city: g.view(x) } : fail(n ? "Nadie se llama así en este mundo." : "Ya no vive en este mundo.");
+    }
     case "cors":
-      return { noState: true, cors: await g.corList() };
+      return { noState: true, cors: await g.corList(d) };
     case "cor":
       return { noState: true, cor: await g.corView(str(b.id) || d.cid, d) };
     case "corNew": {

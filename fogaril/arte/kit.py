@@ -341,6 +341,25 @@ def _piedra(nombre, c1, c2, junta, an=0.72, al=0.34, musgo=0.4, tosco=0.6):
     return m
 
 
+def _corte(nombre, c1, c2):
+    """Piedra recién cortada: cara plana con surcos de cincel, vetas y polvo claro."""
+    m, q = _base(nombre)
+    a = q.ruido(q.esc(q.P, (0.7, 0.7, 2.6)), 0.8, 6, 0.6, 0.6)
+    fino = q.ruido(q.P, 9.0, 6, 0.65)
+    col = q.mez(q.rampa(a, (0.30, 0.0), (0.72, 1.0)), c1, c2)
+    col = q.mez(q.rampa(fino, (0.38, 0.0), (0.66, 1.0)), q.mez(1.0, col, (0.80, 0.77, 0.75), "MULTIPLY"), col)
+    on = q.n("ShaderNodeTexWave", wave_type="BANDS", bands_direction="Z")
+    q.pon(q.esc(q.P, (0.10, 0.16, 1.0)), on.inputs["Vector"])
+    for k, v in (("Scale", 2.3), ("Distortion", 2.4), ("Detail", 4.0), ("Detail Scale", 1.3)):
+        on.inputs[k].default_value = v
+    s = q.rampa(on.outputs["Fac"], (0.04, 0.0), (0.30, 1.0))
+    col = q.mez(q.mat("MULTIPLY", q.mat("SUBTRACT", 1.0, s), 0.22), col, q.mez(1.0, col, (0.62, 0.56, 0.52), "MULTIPLY"))
+    col = _sucio(q, col, 0.10)
+    alt = q.mat("ADD", q.mat("MULTIPLY", s, 0.45), q.mat("MULTIPLY", fino, 0.55))
+    _fin(q, col, 0.9, alt, 0.55, 0.05, 0.06)
+    return m
+
+
 def _teja(nombre, c1, c2, fila=0.34, an=0.30, musgo=0.3):
     m, q = _base(nombre)
     s = q.n("ShaderNodeSeparateXYZ")
@@ -486,6 +505,7 @@ HACE = {
     "barro": lambda n: _liso(n, hexc("#6b553d"), hexc("#574330"), 1.6, 0.95, 0.6),
     "tierra": lambda n: _liso(n, hexc("#8b7354"), hexc("#735d43"), 1.5, 0.95, 0.5),
     "roca": lambda n: _liso(n, hexc("#6b6468"), hexc("#4a454c"), 0.9, 0.92, 1.0, 0.5, det=8),
+    "corte": lambda n: _corte(n, hexc("#d3c7b2"), hexc("#b1a490")),
     "roca_c": lambda n: _liso(n, hexc("#9a9085"), hexc("#7b7169"), 0.9, 0.92, 1.0, 0.15, det=8),
     "roca_n": lambda n: _liso(n, hexc("#3a3f42"), hexc("#23282c"), 0.9, 0.55, 1.0, 0.3, det=8),
     "carbon": lambda n: _liso(n, hexc("#2a2628"), hexc("#17151a"), 6.0, 0.8, 0.8),

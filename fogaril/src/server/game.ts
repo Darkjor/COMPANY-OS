@@ -51,6 +51,8 @@ export interface CityDoc {
   safe: boolean;
   /** Hasta cuándo no puede escribir en la charla, por reportes o porque lo decidió quien modera. */
   hush?: number;
+  /** Quien le pasó el enlace para llegar a este mundo. */
+  by?: string;
   /** Las últimas tandas de órdenes ya atendidas: si la respuesta se perdió y el teléfono insiste, no se repiten. */
   did?: string[];
 }
@@ -79,6 +81,20 @@ const rid = (): string => {
 export const newId = rid;
 const plus = (a: Army, b: Army, f = 1): Army => addArmy({ ...a }, b, f);
 const regionOf = (q: number, r: number): string => `${Math.round(q / GAP)},${Math.round(r / GAP)}`;
+/** Un fogaril tuyo o de tu Cordada. */
+const friendly = (S: SiteDoc, d: CityDoc): boolean => !!S.own && (S.own === d.uid || (!!d.cid && S.ownCid === d.cid));
+/** Dónde puede haber tropa prestada a alguien: su ciudad y sus fogariles. */
+const homes = (d: CityDoc): string[] => [key(d.q, d.r), ...d.c.lit.map((x) => key(x.q, x.r))];
+/** De una parte de la tropa, cuántos cayeron si del total cayeron `fallen`. */
+const partOf = (all: Army, fallen: Army) => (part: Army): Army => {
+  const out: Army = {};
+  for (const k in part) {
+    const u = k as UnitId;
+    const n = Math.min(part[u] ?? 0, Math.floor(((fallen[u] ?? 0) * (part[u] ?? 0)) / Math.max(1, all[u] ?? 0)));
+    if (n > 0) out[u] = n;
+  }
+  return out;
+};
 const share = (a: Army, k: number): Army => {
   const out: Army = {};
   for (const u in a) {
@@ -253,7 +269,7 @@ export class Game {
     }
     return { cities, sites, at: this.now };
   }
-  private view(d: CityDoc): CityView {
+  view(d: CityDoc): CityView {
     return { uid: d.uid, name: d.name, tag: d.tag, cid: d.cid, q: d.q, r: d.r, fort: d.c.b.fortaleza, pow: power(d.c), shield: d.c.shield > this.now ? d.c.shield : 0, stage: stageOf(d.c.dragon.lvl, d.c.dragon.born), line: d.c.dragon.line, bot: d.bot !== undefined };
   }
 
@@ -363,12 +379,11 @@ export class Game {
         if (c.ruins.includes(key(q, r))) fail("Ya exploraste estas ruinas.");
         if (!fighters) fail("Manda al menos a alguien que sepa leer.");
       } else if (kind === "fogaril") {
-        if (S.own === d.uid) {
+        if (friendly(S, d)) {
           kind = "puesto";
           if (dragon) fail("Tu dragona no puede quedarse de guardia.");
           if (!fighters) fail("Elige quién se queda de guardia.");
         } else {
-          if (S.own && S.ownCid && S.ownCid === d.cid) fail("Ese fogaril es de tu Cordada.");
           if (S.calm > now) fail("Acaban de encenderlo. Espera a que baje la guardia.");
           if (litFull(c)) fail("Tu Fortaleza ya no puede con más fogariles.");
           stay = !!o.stay;
@@ -513,7 +528,7 @@ export class Game {
       }
       if (S.down > this.now) return back("Alguien pasó antes. Solo quedaban brasas.");
       if (S.busy > this.now) return back("Ya había una batalla ahí. Dieron media vuelta.");
-      if (m.kind === "fogaril" && (S.own === m.uid || (S.own && S.ownCid && S.ownCid === d.cid))) return back("El fogaril ya estaba encendido por los tuyos.");
+      if (m.kind === "fogaril" && friendly(S, d)) return back("El fogaril ya estaba encendido por los tuyos.");
       m.cfg = await this.guardCfg(m, s, S);
       if (m.direct) {
         S.busy = this.now + DIRECT_WAIT;
@@ -601,7 +616,7 @@ export class Game {
       }
       if (win) {
         if (s.k === "fogaril") {
-          await this.light(d, m, s, S);
+          await this.light(d, m, s, S, { cfg, orders: b.orders });
           rep.text = "luz";
         } else {
           m.loot = carry(siteLoot(s), loadOf(c, m.army, m.dragon));
@@ -612,7 +627,7 @@ export class Game {
             c.c.campL = Math.max(c.c.campL, s.l);
           } else c.c.hold++;
         }
-      }
+      } else if (S.own && (await this.city(S.own))) await this.tower(m, s, S, partOf(foe, foeDead), 1, `${d.name} quiso quedarse con este fogaril y la guardia no le dejó.`, { cfg, orders: b.orders });
       await this.saveSite(S);
     }
     if (m.dragon) rep.dragon = c.dragon.hp;
@@ -626,22 +641,39 @@ export class Game {
     }
     return { win, report: R };
   }
+  /** Les quita a quienes tenían tropa ahí los que cayeron, y les cuenta cómo les fue. Devuelve cuántos cayeron en total. */
+  private async lentLosses(posts: Row<PostDoc>[], lost: (a: Army) => Army, f: number, r: { title: string; text: string }, play: { cfg: BattleCfg; orders: Order[] }): Promise<Army> {
+    let all: Army = {};
+    for (const p of posts) {
+      const sent = p.d.army;
+      const dead = lost(sent);
+      all = plus(all, dead);
+      p.d.army = plus(sent, dead, -1);
+      if (armyCount(p.d.army)) await this.t.put("pst", p);
+      else await this.t.del("pst", p.id);
+      const P = await this.city(p.d.uid);
+      if (!P) continue;
+      P.c.away = Math.max(0, P.c.away - armyRoom(dead));
+      const hurt = takeLosses(P.c, dead, f);
+      this.mark(P);
+      await this.report(P.uid, { k: "nota", ...r, at: p.d.at, sent, dead, hurt }, play);
+    }
+    return all;
+  }
+  /** Cómo le fue a la guardia de un fogaril. Quien lo tiene se entera aunque no hubiera dejado a nadie. */
+  private async tower(m: MarchDoc, s: Site, S: SiteDoc, lost: (a: Army) => Army, f: number, text: string, play: { cfg: BattleCfg; orders: Order[] }): Promise<void> {
+    const posts = await this.t.find<PostDoc>("pst", { w: this.W.id, b: key(s.q, s.r), limit: 40 });
+    await this.lentLosses(posts, lost, f, { title: s.name, text }, play);
+    if (!posts.some((p) => p.d.uid === S.own)) await this.report(S.own, { k: "nota", title: s.name, text, at: m.to }, play);
+  }
   /** Un fogaril cambia de manos. */
-  private async light(d: CityDoc, m: MarchDoc, s: Site, S: SiteDoc): Promise<void> {
+  private async light(d: CityDoc, m: MarchDoc, s: Site, S: SiteDoc, play: { cfg: BattleCfg; orders: Order[] }): Promise<void> {
     if (S.own) {
       const O = await this.city(S.own);
       if (O) {
         O.c.lit = O.c.lit.filter((x) => x.q !== s.q || x.r !== s.r);
         this.mark(O);
-        await this.report(O.uid, { k: "def", title: s.name, text: `${d.name} te quitó este fogaril.`, at: m.to });
-      }
-      for (const p of await this.t.find<PostDoc>("pst", { w: this.W.id, b: key(s.q, s.r), limit: 40 })) {
-        await this.t.del("pst", p.id);
-        const P = await this.city(p.d.uid);
-        if (!P) continue;
-        P.c.away = Math.max(0, P.c.away - armyRoom(p.d.army));
-        takeLosses(P.c, p.d.army, 0.8);
-        this.mark(P);
+        await this.tower(m, s, S, (a) => a, 0.8, `${d.name} se quedó con este fogaril.`, play);
       }
     }
     Object.assign(S, { own: d.uid, ownName: d.name, ownTag: d.tag, ownCid: d.cid, calm: this.now + LIT_CALM });
@@ -689,29 +721,12 @@ export class Game {
     const foe = { ...cfg.sides[1].army };
     const fallen = plus(foe, b.survivors(1), -1);
     const foeDead = win ? share(fallen, 0.6) : fallen;
-    const lostBy = (part: Army): Army => {
-      const out: Army = {};
-      for (const u in part) {
-        const n = Math.min(part[u as UnitId] ?? 0, Math.floor(((foeDead[u as UnitId] ?? 0) * (part[u as UnitId] ?? 0)) / Math.max(1, foe[u as UnitId] ?? 0)));
-        if (n > 0) out[u as UnitId] = n;
-      }
-      return out;
-    };
+    const lostBy = partOf(foe, foeDead);
     const ownDead = lostBy(own);
     addArmy(T.c.troops, ownDead, -1);
     const ownHurt = takeLosses(T.c, ownDead, 1.3);
-    for (const p of posts) {
-      const x = lostBy(p.d.army);
-      const P = await this.city(p.d.uid);
-      p.d.army = plus(p.d.army, x, -1);
-      if (P) {
-        P.c.away = Math.max(0, P.c.away - armyRoom(x));
-        takeLosses(P.c, x);
-        this.mark(P);
-      }
-      if (armyCount(p.d.army)) await this.t.put("pst", p);
-      else await this.t.del("pst", p.id);
-    }
+    const play = { cfg, orders: b.orders };
+    const allyDead = await this.lentLosses(posts, lostBy, 1, { title: `Tu gente con ${T.name}`, text: win ? `${d.name} atacó su ciudad y no alcanzaron para detener el golpe.` : `${d.name} atacó su ciudad y entre todos la defendieron.` }, play);
     m.army = left;
     const rm = armyRoom(left);
     c.away = Math.max(0, c.away - (m.rm - rm));
@@ -732,9 +747,8 @@ export class Game {
       c.c.pvp++;
       T.c.shield = Math.max(T.c.shield, this.now + LOSER_CALM);
     }
-    const play = { cfg, orders: b.orders };
     await this.report(m.uid, { k: win ? "win" : "lose", title: T.name, at: m.to, sent: { ...cfg.sides[0].army }, dead, hurt, foe, foeDead, ...(m.loot ? { loot: m.loot } : {}), ...(xp ? { xp } : {}), ...(m.dragon ? { dragon: c.dragon.hp } : {}) }, play);
-    await this.report(T.uid, { k: win ? "saqueo" : "def", title: d.name, at: m.from, text: win ? `${d.name} venció a tu guardia. Tu ciudad queda en tregua unas horas.` : `Tu ciudad rechazó a ${d.name}.`, sent: foe, dead: ownDead, hurt: ownHurt, foe: { ...cfg.sides[0].army }, foeDead: dead, ...(m.loot ? { loot: m.loot } : {}) }, play);
+    await this.report(T.uid, { k: win ? "saqueo" : "def", title: d.name, at: m.from, text: win ? `${d.name} venció a tu guardia. Tu ciudad queda en tregua unas horas.` : `Tu ciudad rechazó a ${d.name}.`, sent: own, dead: ownDead, hurt: ownHurt, ...(armyCount(extra) ? { ally: extra, allyDead } : {}), foe: { ...cfg.sides[0].army }, foeDead: dead, ...(m.loot ? { loot: m.loot } : {}) }, play);
     this.mark(d);
     this.mark(T);
     if (!armyCount(m.army) && !m.dragon) return void (await this.t.del("mar", m.id));
@@ -745,10 +759,11 @@ export class Game {
     const [q, r] = m.to;
     const T = await this.cityAt(q, r);
     const S = T ? null : await this.site(q, r);
-    if (T ? !d.cid || T.cid !== d.cid : S!.own !== d.uid) return back("Ya no los esperaban. Vuelven a casa.");
+    if (T ? !d.cid || T.cid !== d.cid : !friendly(S!, d)) return back("Ya no los esperaban. Vuelven a casa.");
+    const host = T?.uid ?? S!.own;
     await this.t.del("mar", m.id);
-    await this.t.put<PostDoc>("pst", { id: rid(), w: this.W.id, a: d.uid, b: key(q, r), n: this.now, d: { uid: d.uid, who: d.name, at: m.to, name: m.name, army: m.army, side: m.side!, host: T?.uid ?? d.uid } });
-    if (T && T.uid !== d.uid) await this.report(T.uid, { k: "nota", title: "Llegaron refuerzos", text: `${d.name} mandó tropa a cuidar tu ciudad.`, sent: m.army });
+    await this.t.put<PostDoc>("pst", { id: rid(), w: this.W.id, a: d.uid, b: key(q, r), n: this.now, d: { uid: d.uid, who: d.name, at: m.to, name: m.name, army: m.army, side: m.side!, host } });
+    if (host !== d.uid) await this.report(host, { k: "nota", title: "Llegaron refuerzos", text: `${d.name} mandó tropa a cuidar ${T ? "tu ciudad" : m.name}.`, ...(T ? {} : { at: m.to }), sent: m.army });
   }
   private async spy(m: MarchDoc, d: CityDoc): Promise<void> {
     await this.t.del("mar", m.id);
@@ -989,7 +1004,7 @@ export class Game {
       this.mark(T);
       await this.retag(T);
       for (const p of await this.t.find<PostDoc>("pst", { w: this.W.id, a: uid, limit: 40 })) if (p.d.host !== uid) await this.leavePost(p.id, p.d);
-      for (const p of await this.t.find<PostDoc>("pst", { w: this.W.id, b: key(T.q, T.r), limit: 40 })) if (p.d.uid !== uid) await this.leavePost(p.id, p.d);
+      for (const p of await this.t.find<PostDoc>("pst", { w: this.W.id, b: homes(T), limit: 200 })) if (p.d.uid !== uid) await this.leavePost(p.id, p.d);
       if (uid !== d.uid) await this.report(uid, { k: "nota", title: x.name, text: "Te soltaron de la cuerda. Ya no eres parte de la Cordada." });
     }
     if (!x.mem.length) return this.t.del("cor", x.id);
@@ -1055,8 +1070,15 @@ export class Game {
     const mine = d.cid === id;
     return { id: x.id, name: x.name, tag: x.tag, desc: x.desc, open: x.open, pow: sum, mem: [...x.mem].sort((a, b) => b.role - a.role || b.pow - a.pow), req: mine && this.roleIn(x, d.uid) >= 1 ? x.req : [], asks: mine ? x.asks.filter((a) => a.t1 > this.now) : [] };
   }
-  async corList(): Promise<CorRow[]> {
-    return (await this.t.find<Cordada>("cor", { w: this.W.id, desc: true, limit: 50 })).map((r) => ({ id: r.d.id, name: r.d.name, tag: r.d.tag, desc: r.d.desc, open: r.d.open, pow: r.n, n: r.d.mem.length }));
+  async corList(d: CityDoc): Promise<CorRow[]> {
+    const row = (x: Cordada, pow: number): CorRow => ({ id: x.id, name: x.name, tag: x.tag, desc: x.desc, open: x.open, pow, n: x.mem.length });
+    const l = (await this.t.find<Cordada>("cor", { w: this.W.id, desc: true, limit: 50 })).map((r) => row(r.d, r.n));
+    // hasta arriba, la de quien te invitó, aunque sea la más chica del mundo
+    const host = d.by && !d.cid ? await this.city(d.by) : null;
+    const x = host ? await this.cordada(host.cid) : null;
+    if (!host || !x) return l;
+    const i = l.findIndex((y) => y.id === x.id);
+    return [{ ...(i < 0 ? row(x, x.mem.reduce((s, m) => s + m.pow, 0)) : l.splice(i, 1)[0]!), inv: host.name }, ...l];
   }
   async renamed(d: CityDoc): Promise<void> {
     const who = this.W.boss.who;
@@ -1130,7 +1152,7 @@ export class Game {
       this.marches(d.uid),
       this.t.find<MarchDoc>("mar", { w, b: here, limit: 30 }),
       this.t.find<PostDoc>("pst", { w, a: d.uid, limit: 40 }),
-      this.t.find<PostDoc>("pst", { w, b: here, limit: 40 }),
+      this.t.find<PostDoc>("pst", { w, b: homes(d), limit: 120 }),
       this.ticket(d.uid),
       this.cordada(d.cid),
       this.t.find<Report>("rep", { w, a: d.uid, b: "n", desc: true, limit: 40 }),

@@ -44,6 +44,7 @@ export function Portada({ enter }: { enter: () => void }) {
       <div class="portada">
         <Logo />
         <p class="lead">Hace cien inviernos la Bruma se tragó los valles. Queda una montaña, un huevo tibio y tú.</p>
+        {on && app.con ? <p class="invita"><Icon n="gente" s={20} />Alguien te guardó lugar en su mundo.</p> : null}
         {mode ? (
           <form class="menu" onSubmit={(e) => { e.preventDefault(); void run(() => app.login(name, pass, mode === "rescate" ? code : "")); }}>
             <input class="campo" autocomplete="username" placeholder="Tu nombre en el juego" aria-label="Nombre" value={name} onInput={(e) => setName(e.currentTarget.value)} />

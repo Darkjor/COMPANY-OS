@@ -17,7 +17,7 @@ import "./ui/pantallas.css";
 import { Pelea } from "./ui/pelea.tsx";
 import { Fiesta, Logo, Portada } from "./ui/portada.tsx";
 import { Reglas } from "./ui/reglas.tsx";
-import { Charla, Cordada, Informes, Rango } from "./ui/social.tsx";
+import { Charla, Cordada, Informes, Invita, Rango } from "./ui/social.tsx";
 
 function Panels({ h }: { h: Hint | null }) {
   const p = nav.panel;
@@ -31,6 +31,7 @@ function Panels({ h }: { h: Hint | null }) {
     case "ejercito": return <Ejercito />;
     case "encargos": return <Encargos />;
     case "charla": return <Charla />;
+    case "invita": return <Invita />;
     case "rango": return <Rango />;
     case "bolsa": return <Bolsa />;
     case "ajustes": return <Ajustes />;
@@ -152,6 +153,7 @@ function Root() {
       app.tick();
       go();
     }, 500);
+    app.readLink();
     void app.resume().then((ok) => {
       if (ok) enter();
       setReady(true);

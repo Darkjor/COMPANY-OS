@@ -200,6 +200,7 @@ export function Mas() {
     ["perla", "Nácar", s.boss.awake ? `Despierta: le queda el ${pct(s.boss.hp / s.boss.max)}` : "Duerme en el fondo", { k: "nacar" }, 0],
     ["trofeo", "Clasificación", "Las ciudades y Cordadas con más poder", { k: "rango" }, 0],
     ["chat", "Charla del mundo", s.world.name, { k: "charla" }, 0],
+    ...(app.local ? [] : ([["gente", "Invitar", "Que alguien más suba a tu mismo mundo", { k: "invita" }, 0]] as [IconName, string, string, Panel, number][])),
     ["ajustes", "Ajustes", "Sonido, nombre y cuenta", { k: "ajustes" }, 0],
   ];
   return (

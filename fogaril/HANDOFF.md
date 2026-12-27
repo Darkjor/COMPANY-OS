@@ -13,6 +13,9 @@ Actualizado el 27 de diciembre de 2026.
 
 - `npm run carga` mete a cien personas simuladas (o las que pidas) a construir, pelear y charlar en el mismo servidor, y luego `tools/cuentas.ts` revisa que no falte ni sobre un soldado. Esa misma revisión corre después de cada prueba de `servidor.check.ts`. Con 200 personas a ritmo normal sobre Postgres, la mitad de las respuestas sale en 7 ms o menos; un mundo lleno aguantó 293 peticiones por segundo y en la vida real pide unas 13.
 
+- `npm run varios` abre tres navegadores en el mismo mundo (teléfono, computadora y tableta) y comprueba tocando la pantalla que la gente se encuentra, se ayuda y pelea entre sí.
+- `npm run suena` mide cada sonido: que se oiga en la bocina de un teléfono, que no sature y que no truene.
+
 ## Qué falta
 
 1. **Medir en teléfonos de verdad.** Las pantallas ya se revisaron en Chromium a 390×844, 844×390, 820×1180 y 1440×900. Falta un teléfono modesto en la mano y Safari.
@@ -40,6 +43,12 @@ Actualizado el 27 de diciembre de 2026.
 - `npm run balance`: cinco días de un jugador automático.
 
 ## Cambios recientes
+
+- Jugar con amistades: «Invitar» da un enlace que lleva al mismo mundo y pone tu Cordada hasta arriba de la lista. En Buscar hay «Alguien», para ir a la ciudad de una persona por su nombre, y se llega igual desde la clasificación, la charla y la lista de la Cordada.
+- Quien presta tropa recibe su informe con quién cayó y la repetición; antes la pelea pasaba y nadie le avisaba. También se entera quien tiene un fogaril cuando quieren quitárselo, gane o pierda. El informe de quien defiende separa lo suyo de lo prestado, y en Ejército sale «Vinieron a ayudarte».
+- Ya se puede mandar guardia al fogaril de alguien de tu Cordada. Si esa persona se sale, la tropa prestada vuelve sola de su ciudad y de sus fogariles.
+- Tambores y golpes casi no se oían en la bocina de un teléfono: ahora llevan cuerpo en los medios. El rugido ya no truena.
+- La Cantera es una peña cortada en terrazas y no un montón de cajas. La orilla de las sombras de los edificios ya no se corta en escalones (`ciudad.py sombras` limpia lo que ya estaba dibujado).
 
 - Lo que solo mira (`sync`, mapa, charla, tablas) ya no hace fila por el candado del mundo: se contesta con una foto fija de la base (`Store.look`). Si al mirar algo ya venció, entonces sí pide turno. Las consultas de una petición viajan juntas.
 - Cada mundo recibe 180 personas; al llenarse se abre otro solo. Antes se daba por lleno a las 200, pero solo cabían 198 y las siguientes recibían un error.

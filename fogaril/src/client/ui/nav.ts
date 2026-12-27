@@ -23,7 +23,7 @@ export type Panel =
   | { k: "libro"; tab?: number; u?: UnitId }
   | { k: "reglas" }
   | { k: "buscar"; seek?: "camp" | "fogaril" | "ruina" | "senorio" }
-  | { k: "ejercito" | "encargos" | "charla" | "rango" | "bolsa" | "ajustes" | "marea" | "nacar" | "mas" | "puerta" };
+  | { k: "invita" | "ejercito" | "encargos" | "charla" | "rango" | "bolsa" | "ajustes" | "marea" | "nacar" | "mas" | "puerta" };
 export interface Fight {
   scene: BattleScene;
   title: string;
@@ -115,6 +115,13 @@ class Nav {
     this.go("map");
     map.focus(q, r);
     this.open({ k: "sitio", q, r });
+  }
+  /** Va a la ciudad de alguien, por su número o por su nombre completo. */
+  async meet(who: { uid?: string; name?: string }): Promise<void> {
+    const { city: c } = await app.op("seek", who);
+    if (!c) return;
+    map.put(c);
+    this.site(c.q, c.r);
   }
   prize(bag: Cost): void {
     const id = ++this.gid;

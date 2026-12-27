@@ -369,10 +369,67 @@ def aserradero(k, t):
         k.caja("sillar", 0.6, 0.6, 3.6, 1.6, 2.6, 3.4)
 
 
-def _bloques(k, L):
+def _bloques(k, L, mat="sillar2"):
     for x, y, z, a, b, c, g in L:
         with k.en(x, y, z, g):
-            k.caja("sillar2", a, b, c)
+            k.caja(mat, a, b, c)
+
+
+def _frente(k, alto, fondo=0, paso=0.075):
+    """Un cerro de caliza al que ya le sacaron bloques: por fuera es roca viva, por dentro quedan terrazas a escuadra."""
+    from skimage.measure import marching_cubes
+    g = k.g
+    x, y, z = np.arange(-5.7, 5.7, paso), np.arange(0.2, 7.2, paso), np.arange(-0.5, alto + 1.3, paso)
+    X, Y, Z = np.meshgrid(x, y, z, indexing="ij")
+    P = np.column_stack([X.ravel(), Y.ravel(), Z.ravel()])
+    s = g.random() * 40
+    bulto = fbm(P * 0.5 + s, 4) * 0.46 + cresta(P * 1.3 + s, 3) * 0.13 + fbm(P * 3.1 + s, 3) * 0.06
+    # el cerro: un huevo ancho rebanado por planos al azar, como los demás peñascos
+    E = P / [5.1, 3.2, alto * 1.10] - [0, 4.0 / 3.2, 0]
+    E[:, 2] = np.maximum(E[:, 2], 0)
+    r = np.sqrt((E ** 2).sum(1))
+    for _ in range(26):
+        d = g.normal(size=3) * [1, 1, 0.8]
+        d[2] = abs(d[2])
+        r = np.maximum(r, E @ (d / np.linalg.norm(d)) + 0.10 + 0.13 * g.random())
+    roca_ = (r - 1.0) * 2.4 - bulto
+    # lo que ya se cortó: cada columna de bloques tiene su propia altura, siempre a escuadra
+    bx, by, bz = 1.02, 0.92, 0.56
+    nx, ny = 9, 6
+    H = np.zeros((nx, ny))
+    for i in range(nx):
+        lado = abs(i - (nx - 1) / 2) / ((nx - 1) / 2)
+        # terrazas anchas de dos hileras, con algún bloque de más o de menos en el filo
+        filo = 1 + int(g.random() < 0.3) - int(lado > 0.7)
+        for j in range(ny):
+            n = 0 if j < filo else 2 + 2 * ((j - filo) // 2)
+            H[i, j] = (n + (1 if n and g.random() < 0.16 else 0)) * bz
+    H = np.maximum.accumulate(H, axis=1)
+    i = np.clip(np.floor((P[:, 0] + nx * bx / 2) / bx).astype(int), 0, nx - 1)
+    j = np.clip(np.floor((P[:, 1] - 0.9) / by).astype(int), 0, ny - 1)
+    dentro = (np.abs(P[:, 0]) < nx * bx / 2 - 0.35) & (P[:, 1] < 0.9 + ny * by - fondo)
+    # distancia a la cara cortada: por arriba y por los cantos de cada bloque
+    fx = np.abs((P[:, 0] + nx * bx / 2) / bx - i - 0.5)
+    fy = np.abs((P[:, 1] - 0.9) / by - j - 0.5)
+    junta = np.maximum(fx * bx - bx / 2 + 0.035, fy * by - by / 2 + 0.035) * 0.9
+    corte = np.where(dentro, np.maximum(P[:, 2] - H[i, j], np.where(P[:, 2] > H[i, j] - bz * 0.55, junta, -9)), -9)
+    D = np.maximum(roca_, corte)
+    # solo la pieza grande: el ruido deja migajas flotando
+    from scipy import ndimage as nd
+    n, _ = nd.label(D.reshape(X.shape) < 0)
+    t = np.bincount(n.ravel())
+    t[0] = 0
+    D = np.where((n.ravel() == t.argmax()) | (n.ravel() == 0), D, 0.02)
+    V, T, _, _ = marching_cubes(D.reshape(X.shape).astype(np.float32), 0.0, spacing=(paso,) * 3)
+    V = V + [x[0], y[0], z[0]]
+    T = T[:, ::-1]
+    ix = np.clip(((V - [x[0], y[0], z[0]]) / paso).round().astype(int), 0, np.array(X.shape) - 1)
+    # la frontera entre lo cortado y lo vivo se alisa: voxel a voxel saldría en dientes
+    c = (nd.gaussian_filter((corte > roca_ - 0.02).reshape(X.shape).astype(np.float32), 3.2) > 0.5)[ix[:, 0], ix[:, 1], ix[:, 2]]
+    m = c[T].sum(1) >= 2
+    k.malla("corte", V, T[m])
+    k.malla("roca_c", V, T[~m])
+    return H, bx, by, nx
 
 
 def _grua(k, x, y, z, h=4.2, L=3.0, g=-40.0, carga=True, rueda_=False):
@@ -386,7 +443,7 @@ def _grua(k, x, y, z, h=4.2, L=3.0, g=-40.0, carga=True, rueda_=False):
         k.viga("viga", (0, -0.1, h * 0.5), (0, -L * 0.55, h + 0.35), 0.11)
         k.palo("hierro", (0, -L, h + 0.8), (0, -L, h * 0.42), 0.028)
         if carga:
-            k.caja("sillar2", 0.75, 0.55, 0.5, 0, -L, h * 0.42 - 0.62)
+            k.caja("corte", 0.75, 0.55, 0.5, 0, -L, h * 0.42 - 0.62)
             k.palo("hierro", (0, -L, h * 0.42), (0.3, -L, h * 0.42 - 0.12), 0.02)
             k.palo("hierro", (0, -L, h * 0.42), (-0.3, -L, h * 0.42 - 0.12), 0.02)
         if rueda_:
@@ -395,18 +452,19 @@ def _grua(k, x, y, z, h=4.2, L=3.0, g=-40.0, carga=True, rueda_=False):
 
 def cantera(k, t):
     g = k.g
-    # frente de corte escalonado
-    alt = (2.6, 3.4, 4.2)[t - 1]
-    for i in range(9):
-        for j in range(3 + (t > 1)):
-            x = -4.4 + i * 1.1
-            h = alt * (1 - j * 0.24) * (0.75 + 0.35 * g.random()) * (1 - 0.35 * abs(i - 4.5) / 4.5)
-            if h > 0.25:
-                k.caja("sillar2" if (i + j) % 4 == 0 else "roca_c", 1.06, 1.0, h, x, 3.6 - j * 0.98, 0)
-    for i in range(7):
-        a = math.radians(20 + 140 * i / 6)
-        roca(k, 0.9 + 0.7 * g.random(), 5.0 * math.cos(a), 1.6 + 3.2 * math.sin(a), 0.2, "roca", 1.0, n=3)
-    _bloques(k, [(-1.8, -1.6, 0, 0.9, 0.6, 0.5, 10), (-2.5, -2.4, 0, 0.9, 0.6, 0.5, -14), (-2.1, -1.7, 0.5, 0.9, 0.6, 0.5, 24), (1.0, -2.8, 0, 1.1, 0.6, 0.55, 6), (-3.6, -0.8, 0, 0.8, 0.6, 0.5, 50)])
+    H, bx, by, nx = _frente(k, (2.9, 3.6, 4.3)[t - 1])
+    for x, y, r in ((-5.0, 1.2, 0.75), (-5.4, 2.6, 0.95), (5.0, 0.9, 0.8), (5.5, 2.4, 1.0)):
+        roca(k, r, x, y, 0.1, "roca_c", 0.9, n=3)
+    for _ in range(9 + 3 * t):
+        roca(k, 0.09 + 0.15 * g.random(), -4.2 + 8.4 * g.random(), -0.3 + 1.1 * g.random(), 0.02, "roca_c", 0.8, n=2)
+    _bloques(k, [(-1.8, -1.6, 0, 0.95, 0.62, 0.52, 10), (-2.6, -2.5, 0, 0.95, 0.62, 0.52, -14), (-2.05, -1.75, 0.52, 0.9, 0.6, 0.5, 24), (1.0, -2.8, 0, 1.1, 0.6, 0.55, 6), (-3.6, -0.8, 0, 0.8, 0.6, 0.5, 50)], "corte")
+    # escaleras de mano para subir a las terrazas
+    for x, h in ((-2.2, 1.9), (2.6, 2.4))[: t]:
+        for s in (-0.2, 0.2):
+            k.palo("viga", (x + s, 0.6, 0), (x + s, 1.75, h), 0.045)
+        for i in range(int(h / 0.3)):
+            f = (i + 0.6) * 0.3 / h
+            k.palo("viga", (x - 0.2, 0.6 + 1.15 * f, h * f), (x + 0.2, 0.6 + 1.15 * f, h * f), 0.03)
     _grua(k, 1.6, -0.4, 0, 3.4 + 0.5 * t, 2.6, -30, True, t >= 2)
     carreta(k, -0.2, -3.4, 0, 12, "piedra")
     if t >= 2:
@@ -415,14 +473,16 @@ def cantera(k, t):
                 for y in (-0.7, 0.7):
                     k.caja("viga", 0.14, 0.14, 1.6, x, y)
             tejado(k, "tabla", 1.8, 1.4, 0.7, z=1.6, muro="tabla2")
-        _bloques(k, [(3.4, -2.6, 0, 1.0, 0.7, 0.6, 0), (3.4, -2.6, 0.6, 1.0, 0.7, 0.6, 4), (4.3, -2.2, 0, 1.0, 0.7, 0.6, -8)])
+        _bloques(k, [(3.4, -2.6, 0, 1.0, 0.7, 0.6, 0), (3.4, -2.6, 0.6, 1.0, 0.7, 0.6, 4), (4.3, -2.2, 0, 1.0, 0.7, 0.6, -8)], "corte")
     if t == 3:
-        _grua(k, -2.6, 1.2, 0, 5.2, 3.2, 35, True, True)
-        for x in (2.9, 3.9):
-            k.cil("sillar2", 0.34, 0.34, 2.4, x, -0.9, 0, 14)
-            k.caja("sillar2", 0.9, 0.9, 0.25, x, -0.9, 2.4)
-        for x in (-4.6, 4.8):
-            bandera(k, x, -3.4, 0, 2.6, 0.9, 0.5)
+        _grua(k, -2.6, 0.2, 0, 5.2, 3.0, 35, True, True)
+        # una columna labrada, lista para irse, y otra a medio labrar
+        for x, y, h in ((3.0, -0.9, 2.2), (4.1, -0.7, 1.3)):
+            k.caja("corte", 0.95, 0.95, 0.26, x, y)
+            k.cil("corte", 0.35, 0.31, h, x, y, 0.26, 18)
+        k.caja("corte", 0.92, 0.92, 0.26, 3.0, -0.9, 2.46)
+        for x in (-4.9, 5.0):
+            bandera(k, x, -3.2, 0, 2.6, 0.9, 0.5)
 
 
 def mina(k, t):

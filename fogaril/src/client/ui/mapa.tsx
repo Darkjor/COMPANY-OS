@@ -8,7 +8,7 @@ import { dist, key } from "../../core/hex.ts";
 import type { MarchKind, Report } from "../../core/net.ts";
 import type { Army, City, FormId, TroopId, UnitId } from "../../core/types.ts";
 import { bossCfg, BOSS_SPARE, canFly, garrisonCfg, guard, loadOf, mySide, pvpCfg, ruinGift, siteCfg, siteLoot, siteXp } from "../../core/war.ts";
-import { BOSS_MARCH, inReach, marchSecs, reachOf, scoutSecs, type Site } from "../../core/world.ts";
+import { BOSS_MARCH, inReach, marchSecs, reachOf, scoutSecs, siteAt, type Site } from "../../core/world.ts";
 import { NO_MODS } from "../../core/battle.ts";
 import { bagSum } from "../../core/data.ts";
 import { app } from "../app.ts";
@@ -100,10 +100,10 @@ export function Sitio({ q, r, h }: { q: number; r: number; h: Hint | null }) {
             <Icon n={S.k === "ruina" ? "buscar" : S.k === "fogaril" ? "fogaril" : "espada"} s={20} />
             {S.k === "ruina" ? "Explorar" : S.k === "fogaril" ? (own ? "Quitárselo" : "Encenderlo") : "Atacar"}
           </button>
-        ) : mine ? (
+        ) : mine || friend ? (
           <div class="botones">
-            <Sure ask="¿Apagarlo?" go={() => void app.op("quench", { q, r }).then((x) => !x.err && (map.stale(), nav.close()))}>Apagar</Sure>
-            <button type="button" class="btn verde" onClick={() => nav.open({ k: "marcha", q, r }, true)}>Reforzar</button>
+            {mine ? <Sure ask="¿Apagarlo?" go={() => void app.op("quench", { q, r }).then((x) => !x.err && (map.stale(), nav.close()))}>Apagar</Sure> : null}
+            <button type="button" class="btn verde" disabled={!ok} onClick={() => nav.open({ k: "marcha", q, r }, true)}><Icon n="escudo" s={20} />{mine ? "Reforzar" : "Ayudar a cuidarlo"}</button>
           </div>
         ) : undefined
       }
@@ -163,7 +163,7 @@ export function Marcha({ q, r, h }: { q: number; r: number; h: Hint | null }) {
   const S: Site | null = it?.c ? null : it?.s ?? null;
   const own = it?.v?.own;
   const ally = !!it?.c && !!s.cor && it.c.cid === s.cor.id;
-  const home = own?.uid === s.me.uid;
+  const home = !!own && (own.uid === s.me.uid || (!!s.cor && own.cid === s.cor.id));
   const stay = ally || home;
   const kind: MarchKind = it?.c ? (ally ? "puesto" : "ciudad") : S && S.k !== "cumbre" ? S.k : "camp";
   const fly = canFly(c) && !stay && kind !== "ruina";
@@ -296,6 +296,7 @@ export function Ejercito() {
   const c = s.city;
   const now = app.now();
   const posts = s.posts.filter((p) => p.mine);
+  const lent = s.posts.filter((p) => !p.mine && p.at[0] === s.me.q && p.at[1] === s.me.r);
   return (
     <Sheet title="Tu ejército" foot={<button type="button" class="btn ancho" onClick={() => nav.building("cuartel", { tab: 0 })}><Icon n="espada" s={20} />Entrenar</button>}>
       {s.marches.length ? (
@@ -316,7 +317,13 @@ export function Ejercito() {
       {posts.length ? (
         <div class="bloque">
           <h3>De guardia</h3>
-          {posts.map((p) => <button key={p.id} type="button" class="renglon" onClick={() => nav.site(...p.at)}><span class="sello oro"><Icon n="fogaril" /></span><span class="crece"><b>{p.name}</b><small class="linea">{full(armyCount(p.army))} cuidan la lumbre</small></span><Icon n="der" s={18} /></button>)}
+          {posts.map((p) => <button key={p.id} type="button" class="renglon" onClick={() => nav.site(...p.at)}><span class="sello oro"><Icon n="fogaril" /></span><span class="crece"><b>{p.name}</b><small class="linea">{full(armyCount(p.army))} {siteAt(s.world.seed, ...p.at)?.k === "fogaril" ? "cuidan la lumbre" : "ayudan a defender su ciudad"}</small></span><Icon n="der" s={18} /></button>)}
+        </div>
+      ) : null}
+      {lent.length ? (
+        <div class="bloque">
+          <h3>Vinieron a ayudarte</h3>
+          {lent.map((p) => <div key={p.id} class="pila"><b>{p.who}</b><Squad a={p.army} /></div>)}
         </div>
       ) : null}
       <div class="bloque">
@@ -332,7 +339,7 @@ export function Ejercito() {
 
 /* -------------------------------------------------------------------- buscador */
 
-type Seek = "camp" | "fogaril" | "ruina" | "senorio";
+type Seek = "camp" | "fogaril" | "ruina" | "senorio" | "gente";
 /** Lo que conviene saber de un sitio en una línea. */
 const inside = (x: Site): string => {
   if (isDown(x)) return "Vacío por ahora";
@@ -347,20 +354,28 @@ export function Buscar({ seek }: { seek?: Seek | undefined }) {
   const all = near((x) => x.k === k && !(k === "ruina" && s.city.ruins.includes(key(x.q, x.r))) && !(k === "fogaril" && map.sites.get(key(x.q, x.r))?.own?.uid === s.me.uid));
   const levels = [...new Set(all.map((x) => x.l))].sort((a, b) => a - b);
   const [l, setL] = useState(0);
+  const [who, setWho] = useState("");
   const list = all.filter((x) => !l || x.l === l || k === "ruina").slice(0, 12);
   return (
     <Sheet title="Buscar">
-      <div class="opciones">
-        {([["camp", "Campamento", "espada"], ["fogaril", "Fogaril", "fogaril"], ["ruina", "Ruinas", "buscar"], ["senorio", "Señorío", "bandera"]] as [Seek, string, "espada" | "fogaril" | "buscar" | "bandera"][]).map(([x, t, n]) => (
+      <div class="opciones muchas">
+        {([["camp", "Campamento", "espada"], ["fogaril", "Fogaril", "fogaril"], ["ruina", "Ruinas", "buscar"], ["senorio", "Señorío", "bandera"], ["gente", "Alguien", "persona"]] as [Seek, string, "espada" | "fogaril" | "buscar" | "bandera" | "persona"][]).map(([x, t, n]) => (
           <button key={x} type="button" class={`opcion ${x === k ? "on" : ""}`} aria-pressed={x === k} onClick={() => (setK(x), setL(0))}><Icon n={n} />{t}</button>
         ))}
       </div>
+      {k === "gente" ? (
+        <form class="pila bloque" onSubmit={(e) => { e.preventDefault(); void nav.meet({ name: who.trim() }); }}>
+          <label class="pila"><b>Su nombre completo</b><input class="campo" maxLength={16} autocomplete="off" value={who} onInput={(e) => setWho(e.currentTarget.value)} /></label>
+          <button type="submit" class="btn rojo ancho" disabled={who.trim().length < 3}><Icon n="buscar" s={20} />Buscar su ciudad</button>
+          <button type="button" class="btn claro ancho" onClick={() => nav.open({ k: "rango" }, true)}><Icon n="trofeo" s={20} />Ver a todos por su poder</button>
+        </form>
+      ) : null}
       {levels.length > 1 && k !== "ruina" ? (
         <div class="fichas" role="group" aria-label="Nivel">
           {[0, ...levels].map((x) => <button key={x} type="button" class={x === l ? "on" : ""} aria-pressed={x === l} onClick={() => setL(x)}>{x || "Todos"}</button>)}
         </div>
       ) : null}
-      <div class="lista bloque">
+      {k === "gente" ? null : <div class="lista bloque">
         {list.map((x) => (
           <button key={key(x.q, x.r)} type="button" class="renglon" onClick={() => nav.site(x.q, x.r)}>
             <span class="sello"><b class="num">{k === "ruina" ? "?" : x.l}</b></span>
@@ -370,7 +385,7 @@ export function Buscar({ seek }: { seek?: Seek | undefined }) {
           </button>
         ))}
         {list.length ? null : <p class="vacio">Tu luz todavía no alcanza ninguno.</p>}
-      </div>
+      </div>}
     </Sheet>
   );
 }

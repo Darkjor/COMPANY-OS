@@ -93,6 +93,10 @@ button.mini:hover { filter: brightness(1.15); }
 .tropa, .baja { background-image: radial-gradient(circle at 50% 42%, #57394a, #221a29 72%); }
 .portada { background-image: url("/arte/portada.jpg"); }
 @media (max-width: 859px) and (orientation: portrait) { .portada { background-image: url("/arte/portada-movil.jpg"); } }
+/* invitaciones */
+.bueno { color: var(--bien); }
+.portada .invita { display: flex; align-items: center; gap: 8px; margin: -6px 0 14px; padding: 7px 14px; border-radius: var(--escama); background: rgb(226 163 42 / .16); box-shadow: inset 0 0 0 1px rgb(255 208 106 / .4); color: var(--azafran2); font-weight: 650; }
+.renglon:disabled { cursor: default; }
 /* privacidad y reglas */
 .leer { text-align: left; }
 .leer h3 { font: 700 21px/1.1 var(--titulo); margin-top: 6px; }
@@ -105,7 +109,8 @@ button.mini:hover { filter: brightness(1.15); }
 .cuadro.larga .pie { padding: 12px 20px 16px; box-shadow: 0 -1px 0 var(--bruma3); }
 /* teléfono acostado (el resto está en estilo.css; esto va aquí porque pisa reglas de este archivo) */
 @media (max-height: 480px) and (orientation: landscape) {
-  .portada .malo { grid-area: 1 / 1; margin: 0; }
+  .portada .malo, .portada .invita { grid-area: 1 / 1; margin: 0; }
+  .portada .invita { justify-self: start; }
   .velo > .cuadro.larga { display: flex; max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); }
   .gana { top: calc(var(--arriba) + 92px); font-size: 16px; padding: 9px 16px; }
   .con-hoja .gana { left: calc((100vw - min(430px, 58vw)) / 2); }

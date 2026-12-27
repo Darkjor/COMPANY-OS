@@ -13,6 +13,7 @@ declare module "playwright" {
   }
   export interface Page {
     goto(url: string): Promise<unknown>;
+    route(url: string, fn: (r: { fulfill(o: { contentType?: string; body?: string }): Promise<void> }) => void): Promise<void>;
     on(ev: "console", fn: (m: { type(): string; text(): string }) => void): void;
     on(ev: "pageerror", fn: (e: Error) => void): void;
     on(ev: "response", fn: (r: { status(): number; url(): string }) => void): void;

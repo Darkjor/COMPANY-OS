@@ -11,9 +11,9 @@
  */
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
-import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import type { Browser, Page } from "playwright";
+import { GL, playwright, press } from "./pagina.ts";
 
 const arg = (n: string): string => {
   const i = process.argv.indexOf(n);
@@ -32,18 +32,6 @@ const SIZES = [
 // un tamaño cualquiera: --tam 932x430
 const TAM = arg("--tam").split("x").map(Number);
 if (TAM.length === 2) SIZES.splice(0, SIZES.length, { id: arg("--tam"), w: TAM[0]!, h: TAM[1]!, touch: TAM[1]! < 900 && TAM[0]! < 1200 });
-
-function playwright(): { chromium: { launch(o: object): Promise<Browser> } } {
-  for (const from of [`${ROOT}package.json`, "/"]) {
-    try {
-      return createRequire(from)("playwright") as never;
-    } catch {
-      /* se prueba el siguiente lugar */
-    }
-  }
-  console.error("Falta Playwright en esta máquina. Instálalo fuera del juego: npm i -g playwright && npx playwright install chromium");
-  process.exit(2);
-}
 
 /** Lo que se ve y qué botón enciende la guía. Corre dentro de la página. */
 function look() {
@@ -222,22 +210,6 @@ async function session(b: Browser, s: (typeof SIZES)[number], sheets: boolean): 
   await c.close();
   return [...bad].map((x) => `${s.id}: ${x}`);
 }
-/** Busca un botón por lo que dice y lo toca como un dedo: por su lugar en la pantalla. Devuelve qué estorba, si algo. */
-async function press(p: Page, touch: boolean, sel: string, text = ""): Promise<string> {
-  const r = await p.evaluate(([sel, text]) => {
-    const e = [...document.querySelectorAll(sel!)].find((x) => x.getBoundingClientRect().width > 0 && (!text || (x.querySelector("b")?.textContent ?? x.textContent ?? "").trim().startsWith(text)));
-    if (!e) return null;
-    e.scrollIntoView({ block: "nearest" });
-    const b = e.getBoundingClientRect();
-    const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
-    const top = document.elementFromPoint(x, y);
-    return { x, y, by: top && (e.contains(top) || top.contains(e)) ? "" : `tapado por ${top?.className || top?.tagName || "nada: está fuera de la pantalla"}` };
-  }, [sel, text]);
-  if (!r) return "no está";
-  if (r.by) return r.by;
-  await (touch ? p.touchscreen.tap(r.x, r.y) : p.mouse.click(r.x, r.y));
-  return "";
-}
 /** Todas las hojas del menú, tocándolas como cualquiera. */
 async function tour(p: Page, touch: boolean, bad: Set<string>, photo: (t: string) => Promise<void>): Promise<void> {
   /** Cierra lo que haya encima hasta que la barra quede libre. */
@@ -307,7 +279,7 @@ try {
     srv.stdout.once("data", () => ok());
     srv.once("exit", () => no(new Error("el servidor no arrancó")));
   });
-  const b = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+  const b = await chromium.launch({ args: GL });
   // de tres en tres: más a la vez y los cuadros no alcanzan ni para tocar un botón
   const jobs = SIZES.flatMap((s) => [false, true].map((x) => () => session(b, s, x).catch((e: Error) => [`${s.id}: se detuvo: ${e.message.split("\n")[0]}`])));
   const out: string[] = [];

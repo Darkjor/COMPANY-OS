@@ -3,7 +3,7 @@
  * sobre Postgres. Cada documento tiene unas pocas columnas para buscar (w, a, b, n) y el resto va en JSON.
  */
 export interface Row<T = unknown> { id: string; w: string; a: string; b: string; n: number; d: T }
-export interface Find { w?: string; a?: string | string[]; b?: string; min?: number; max?: number; desc?: boolean; limit?: number }
+export interface Find { w?: string; a?: string | string[]; b?: string | string[]; min?: number; max?: number; desc?: boolean; limit?: number }
 export interface Tx {
   get<T>(k: string, id: string): Promise<Row<T> | null>;
   put<T>(k: string, r: Row<T>): Promise<void>;
@@ -70,8 +70,9 @@ export class MemStore implements Store {
             if (r) all.set(r.id, r);
             else all.delete(key.slice(i + 1));
           }
-          const as = f.a === undefined ? null : Array.isArray(f.a) ? new Set(f.a) : new Set([f.a]);
-          const out = [...all.values()].filter((r) => (f.w === undefined || r.w === f.w) && (!as || as.has(r.a)) && (f.b === undefined || r.b === f.b) && (f.min === undefined || r.n >= f.min) && (f.max === undefined || r.n <= f.max));
+          const set = (x: string | string[] | undefined): Set<string> | null => (x === undefined ? null : new Set(Array.isArray(x) ? x : [x]));
+          const [as, bs] = [set(f.a), set(f.b)];
+          const out = [...all.values()].filter((r) => (f.w === undefined || r.w === f.w) && (!as || as.has(r.a)) && (!bs || bs.has(r.b)) && (f.min === undefined || r.n >= f.min) && (f.max === undefined || r.n <= f.max));
           out.sort((x, y) => (f.desc ? y.n - x.n : x.n - y.n) || (x.id < y.id ? -1 : 1));
           return copy(out.slice(0, f.limit ?? 500)) as Row<U>[];
         },
