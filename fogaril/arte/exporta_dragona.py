@@ -44,7 +44,8 @@ def main(lin, et, sal, tmp, que):
     nom = f"{lin}{et}"
     png = os.path.join(tmp, nom + ".png")
     fino = "retrato" in que
-    e = Escena(lin, et, 0.009 if fino else 0.012, 0.022 if fino else 0.030, cache=tmp, lumbre=LUMBRE[et], rota=rota, abre=ABRE.get(et, 13.0))
+    if que != ["vuelo"]:
+        e = Escena(lin, et, 0.009 if fino else 0.012, 0.022 if fino else 0.030, cache=tmp, lumbre=LUMBRE[et], rota=rota, abre=ABRE.get(et, 13.0))
     if "retrato" in que:
         e.posa(D.Postura(D.erguida(20), etapa=et), D.alas_alto())
         k = D.ETAPAS[et]["grueso"][0]
@@ -70,15 +71,22 @@ def main(lin, et, sal, tmp, que):
         shoot(png, (960, 960), 32)
         guarda(png, os.path.join(sal, nom + "_alta.webp"))
     if "vuelo" in que:
+        # a 320 px basta una piel más gruesa; se posa una vez por cuadro y se retrata desde los tres lados
+        if fino or any(x in que for x in ("nido", "alta")):
+            sc = reset()
+            sc.cycles.max_bounces = 4
+            sc.view_settings.look = "AgX - Punchy"
+            sc.view_settings.exposure = 0.3
+        e = Escena(lin, et, 0.017, 0.042, cache=tmp, lumbre=LUMBRE[et], rota=rota, abre=ABRE.get(et, 13.0))
         S = 320
         hoja = Image.new("RGBA", (S * 8, S * 3))
         f = (0, 2.6, 0)
-        for j, az in enumerate((180, -90, 0)):
-            luces(f, az, k=0.75, contra=14, sube=58)
-            camara(f, az, 44, ANCHO_VUELO[et], 85, (S, S))
-            for i in range(8):
-                al, y, on = D.aleteo(i / 8)
-                e.posa(D.Postura(D.volando(0, 0, on, 7 * np.sin(2 * np.pi * i / 8)), patas(D.PATAS_VUELO), etapa=et, alto=y + 2), al)
+        for i in range(8):
+            al, y, on = D.aleteo(i / 8)
+            e.posa(D.Postura(D.volando(0, 0, on, 7 * np.sin(2 * np.pi * i / 8)), patas(D.PATAS_VUELO), etapa=et, alto=y + 2), al)
+            for j, az in enumerate((180, -90, 0)):
+                luces(f, az, k=0.75, contra=14, sube=58)
+                camara(f, az, 44, ANCHO_VUELO[et], 85, (S, S))
                 shoot(png, (S, S), 14)
                 hoja.paste(Image.open(png).convert("RGBA"), (i * S, j * S))
         hoja.save(os.path.join(sal, nom + "_vuelo.webp"), quality=82, method=6)

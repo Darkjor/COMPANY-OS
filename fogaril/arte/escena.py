@@ -56,7 +56,9 @@ class Escena:
             de, ba = draco.dentadura(cab)
             draco.encia(cab, ba)
             if f:
-                pickle.dump((cab, tro, de), open(f, "wb"))
+                with open(f"{f}.{os.getpid()}", "wb") as h:
+                    pickle.dump((cab, tro, de), h)
+                os.replace(f"{f}.{os.getpid()}", f)
         s.cab, s.tro = cab, tro
         cab.arc = D.arco(cab.P0)
         mp, mq, md, mm = m_piel(brasa=FUEGO[lin]), m_queratina(), m_diente(), m_membrana()
