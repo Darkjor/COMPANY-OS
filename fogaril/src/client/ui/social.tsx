@@ -6,7 +6,8 @@ import type { BuildingId } from "../../core/types.ts";
 import { app } from "../app.ts";
 import { snd } from "../audio/sound.ts";
 import { Icon, type IconName } from "./icons.tsx";
-import { ago, Costs, dur, fmt, full, Rows, Sheet, Squad, Sure, Switch, Tell } from "./kit.tsx";
+import { ago, Costs, dur, fmt, full, Rows, Sheet, Squad, Sure, Switch, Tell, Things } from "./kit.tsx";
+import { BOONS, ITEMS } from "../../core/premios.ts";
 import { advise } from "../../core/contras.ts";
 import { RUINS } from "../../core/libro.ts";
 import { list, Rivals, RIVALS_KEY } from "./libro.tsx";
@@ -279,6 +280,7 @@ export function Toll({ r }: { r: Report }) {
       {lost && best.length ? <Tell n="ojo" c="oro">Contra ellos sirven más: {list(best.map((u) => TROOPS[u].name.toLowerCase()))}. O los arqueros justos, que el pronóstico te dice cuántos son.</Tell> : null}
       {dead || hurt ? <Tell n="cruz" c={dead ? "rojo" : ""}>{dead ? `Cayeron ${full(dead)}. ` : ""}{hurt ? `A la Enfermería llegaron ${full(hurt)}.` : ""}</Tell> : null}
       {r.loot && Object.keys(r.loot).length ? <div class="fila entre"><b>{r.k === "saqueo" ? "Se llevaron" : "Botín"}</b><Costs c={r.loot} /></div> : null}
+      {r.it ? <div class="fila entre"><b>Y además</b><Things it={r.it} /></div> : null}
       <Rows l={[!!r.xp && ["Experiencia", `+${full(r.xp)}`], !!r.dmg && ["Daño a Nácar", full(r.dmg)], r.dragon !== undefined && ["Salud de tu dragona", `${Math.round(r.dragon * 100)}%`]]} />
     </div>
   );
@@ -308,6 +310,7 @@ export function Informes({ id }: { id?: string | undefined }) {
             <div><b>En sus almacenes</b><Costs c={y.bag} /><p class="nota chica">Tiene a salvo {full(y.safe)} de cada uno.</p></div>
             {y.troops ? <div class="pila"><b>En casa</b><Rivals a={y.troops} />{armyCount(y.troops) ? <p class="nota chica">{RIVALS_KEY}</p> : null}</div> : null}
             {y.dragon ? <Tell n="dragona">{STAGES[stageOf(y.dragon.lvl)]!.name} de nivel {y.dragon.lvl}{y.dragon.line ? `, ${LINES[y.dragon.line].name.toLowerCase()}` : ""}. {y.dragon.home ? "Está en su nido." : "Anda fuera."}</Tell> : null}
+            {y.boon?.map((b) => <Tell key={b} n="alto" c="oro">{ITEMS[b].name}: {b === "temple" ? `quienes defienden aguantan ${BOONS.temple.per * 100}% más.` : b === "filo" ? `su tropa pega ${BOONS.filo.per * 100}% más.` : b === "cosecha" ? "sus almacenes se llenan más rápido." : "sus ejércitos van y vienen más rápido."}</Tell>)}
             {y.b ? <Rows l={(Object.keys(y.b) as BuildingId[]).filter((b) => y.b![b]).map((b) => [BUILDINGS[b].name, `Nivel ${y.b![b]}`])} /> : null}
           </div>
         ) : (

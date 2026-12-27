@@ -1,8 +1,9 @@
 /** Arma las batallas del juego y dice qué deja cada una. */
-import { NO_MODS, type BattleCfg, type DragonSnap, type Side } from "./battle.ts";
+import { NO_MODS, type BattleCfg, type DragonSnap, type Mods, type Side } from "./battle.ts";
 import { CAMPS } from "./camps.ts";
 import { dragonForce, litBonus, mods } from "./city.ts";
-import { armyLoad, armyThreat, HOUR, MIN, RES, stageOf, UNITS, wallDpsAt, wallHpAt } from "./data.ts";
+import { BOONS, live } from "./premios.ts";
+import { armyLoad, armyThreat, HOUR, MIN, RES, stageOf, threat, UNITS, wallDpsAt, wallHpAt } from "./data.ts";
 import { hash } from "./rng.ts";
 import type { Army, City, Cost, FormId, UnitId } from "./types.ts";
 import type { Site } from "./world.ts";
@@ -107,7 +108,7 @@ export function tideFoe(n: number): { waves: [Army, Army, Army]; total: Army } {
 export function tideCfg(seed: number, c: City, n: number, form: FormId, dragon: boolean): BattleCfg {
   const { waves } = tideFoe(n);
   const l = c.b.muralla;
-  return { seed, sides: [mySide(c, { ...c.troops }, form, dragon), foe(waves[0])], wall: l > 0 ? { side: 0, hp: wallHpAt(l), dps: wallDpsAt(l) } : null, waves: [{ at: 140, army: waves[1] }, { at: 280, army: waves[2] }], ticks: TICKS, tie: 0 };
+  return { seed, sides: [{ ...mySide(c, { ...c.troops }, form, dragon), mods: steady(c) }, foe(waves[0])], wall: l > 0 ? { side: 0, hp: wallHpAt(l), dps: wallDpsAt(l) } : null, waves: [{ at: 140, army: waves[1] }, { at: 280, army: waves[2] }], ticks: TICKS, tie: 0 };
 }
 export const tideGift = (n: number): Cost => {
   const x = Math.min(12, 0.7 + 0.42 * n);
@@ -119,10 +120,37 @@ export const TIDE_REST = 20 * MIN;
 
 /* --------------------------------------------------------- otras ciudades y Nácar */
 
+/**
+ * Lo que vale pelear en casa: contra otras ciudades, la tropa y la dragona de quien defiende aguantan y pegan más, y cada
+ * nivel de Muralla suma. Quien ataca con la misma mezcla necesita más de 1.25 veces la tropa para ganar: lo cuida
+ * tests/ventaja.check.ts. Así, ir más rápido que los demás no alcanza por sí solo para arrasarlos.
+ */
+export const home = (wall: number): { hp: number; atk: number } => ({ hp: 1.3 + 0.03 * wall, atk: 1.15 + 0.01 * wall });
+const atHome = (c: City): Mods => {
+  const h = home(c.b.muralla);
+  const m = steady(c);
+  return { ...m, atk: m.atk * h.atk, tiro: m.tiro * h.atk, hp: m.hp * h.hp };
+};
+const nested = (c: City): DragonSnap => {
+  const h = home(c.b.muralla);
+  const d = dragonSnap(c);
+  return { ...d, atk: d.atk * h.atk, hp: d.hp * h.hp, hpMax: d.hpMax * h.hp };
+};
+/** Con temple, quienes defienden la ciudad aguantan más. */
+function steady(c: City): Mods {
+  const m = mods(c);
+  return live(c, "temple") ? { ...m, hp: m.hp * (1 + BOONS.temple.per) } : m;
+}
+/** La formación que más le conviene a una guardia: abanico si casi todos tiran de lejos; si no, muro. */
+export const guardForm = (a: Army): FormId => {
+  let far = 0;
+  for (const u in a) if (UNITS[u as UnitId].role === "tiro") far += a[u as UnitId]! * threat(u as UnitId);
+  return far > armyThreat(a) * 0.55 ? "abanico" : "muro";
+};
 export function pvpCfg(seed: number, atk: Side, def: City, extra: Army): BattleCfg {
   const army = merge(def.hide ? {} : def.troops, extra);
   const l = def.b.muralla;
-  const side: Side = { army, mods: mods(def), form: "muro", dragon: canFly(def) && !def.hide ? dragonSnap(def) : null };
+  const side: Side = { army, mods: atHome(def), form: guardForm(army), dragon: canFly(def) && !def.hide ? nested(def) : null };
   return { seed, sides: [atk, side], wall: l > 0 ? { side: 1, hp: wallHpAt(l), dps: wallDpsAt(l) } : null, waves: [], ticks: TICKS, tie: 1 };
 }
 /** Guarnición de un fogaril ajeno. */

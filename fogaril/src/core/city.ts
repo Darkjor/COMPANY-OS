@@ -5,12 +5,13 @@ import {
   knowCost, knowNeeds, knowSecs, LINES, litMax, MAX_LEVEL, own, pay, PRODUCER, prodAt, RES, rushCost, saveAt, stageOf, storeAt, times, TROOPS, vaultAt, gain, MAKER, whole,
 } from "./data.ts";
 import type { Mods } from "./battle.ts";
+import { ascuasAt, BOON_MAX, BOONS, DAILY_ITEMS, has, ITEMS, live, TRUCE, TRUCE_MAX, VELAS, type Prize, type Slot } from "./premios.ts";
 import { DAILY, dailyDone, dayOf, QUESTS, questDone } from "./quests.ts";
-import { fail, type Army, type BuildingId, type City, type CityCmd, type CityEvent, type Coin, type Cost, type Counters, type KnowId, type Res, type TroopId, type UnitId } from "./types.ts";
+import { fail, type Army, type BuildingId, type City, type CityCmd, type CityEvent, type Coin, type Cost, type Counters, type ItemId, type Items, type JobRef, type KnowId, type Res, type TrainJob, type TroopId, type UnitId } from "./types.ts";
 
-export const CITY_V = 1;
+export const CITY_V = 2;
 export const QUEUE_MAX = 4;
-export const zeroCounters = (): Counters => ({ camp: 0, campL: 0, beacon: 0, train: 0, archer: 0, feed: 0, study: 0, direct: 0, skill: 0, ruin: 0, hold: 0, pvp: 0, scout: 0, boss: 0, tide: 0, send: 0, loot: 0, kill: 0, gate: 0 });
+export const zeroCounters = (): Counters => ({ camp: 0, campL: 0, beacon: 0, train: 0, archer: 0, feed: 0, study: 0, direct: 0, skill: 0, ruin: 0, hold: 0, pvp: 0, scout: 0, boss: 0, tide: 0, send: 0, loot: 0, kill: 0, gate: 0, spin: 0, chest: 0, vela: 0 });
 
 export function newCity(now: number): City {
   const b = Object.fromEntries(BUILDING_IDS.map((k) => [k, 0])) as Record<BuildingId, number>;
@@ -20,8 +21,25 @@ export function newCity(now: number): City {
     v: CITY_V, t: now, born: now, bag: { ...emptyBag(), com: 3000, mad: 3000, pie: 2000, hie: 1200, asc: 60 }, b, builds: [], troops: {}, hurt: {}, train: [], heal: null, know: {}, study: null,
     dragon: { name: "Ascua", born: false, lvl: 1, xp: 0, line: null, hp: 1, out: false, hungry: 0, pearls: 0 },
     quest: 0, c: zeroCounters(), day: { d: dayOf(now), base: zeroCounters(), ok: [false, false, false] }, tide: { best: 0, next: 0 }, lit: [], ruins: [],
-    shield: now + 48 * HOUR, hide: false, away: 0, boss: { n: 0, dmg: 0, used: 0, next: 0 },
+    shield: now + 48 * HOUR, hide: false, away: 0, boss: { n: 0, dmg: 0, used: 0, next: 0 }, it: {}, boon: {}, spin: { d: 0, i: 0, got: null }, war: 0,
   };
+}
+/** Lo que hay que agregarle a una ciudad guardada con cada versión anterior. Una ciudad nunca se pierde por una actualización. */
+const STEPS: Record<number, (c: City) => void> = {
+  1: (c) => {
+    c.c = { ...zeroCounters(), ...c.c };
+    c.day.base = { ...zeroCounters(), ...c.day.base };
+    c.boss = { n: c.boss?.n ?? 0, dmg: c.boss?.dmg ?? 0, used: c.boss?.used ?? 0, next: c.boss?.next ?? 0 };
+    Object.assign(c, { it: {}, boon: {}, spin: { d: 0, i: 0, got: null }, war: 0 });
+    // entraron tres encargos (timón, cofre y vela) antes del que iba en el lugar 20
+    if (c.quest >= 20) c.quest += 3;
+  },
+};
+/** Pone al día una ciudad guardada por una versión anterior. Falso si ya lo estaba. */
+export function upgrade(c: City): boolean {
+  if (c.v >= CITY_V) return false;
+  for (; c.v < CITY_V; c.v++) STEPS[c.v]?.(c);
+  return true;
 }
 
 /* ------------------------------------------------------------------ cuentas */
@@ -34,6 +52,7 @@ export const litBonus = (l: number): number => 0.04 + 0.02 * l;
 export function rate(c: City, r: Res): number {
   let f = 1 + bonus(c, PROD_KNOW[r]);
   for (const x of c.lit) if (x.k === r) f += litBonus(x.l);
+  if (live(c, "cosecha")) f *= 1 + BOONS.cosecha.per;
   return Math.round((baseProd + prodAt(r, c.b[MAKER[r]])) * f);
 }
 export const capOf = (c: City): number => Math.round(storeAt(c.b.almacen) * (1 + bonus(c, "despensa")));
@@ -48,10 +67,13 @@ export const saveOf = (c: City): number => (c.b.enfermeria > 0 ? Math.min(0.9, s
 export const restMs = (c: City): number => dragonRest(c.b.nido);
 export const beds = (c: City): number => (c.b.enfermeria > 0 ? bedsAt(c.b.enfermeria) : 0);
 
-export const mods = (c: City): Mods => ({
-  atk: 1 + bonus(c, "armas"), tiro: 1 + bonus(c, "arqueria"), mag: 1 + bonus(c, "arcano"), hp: 1 + bonus(c, "armadura"),
-  mole: 1 + bonus(c, "runas"), cab: 1 + bonus(c, "equitacion"), rng: 1 + bonus(c, "alcance"),
-});
+export const mods = (c: City): Mods => {
+  const f = live(c, "filo") ? 1 + BOONS.filo.per : 1;
+  return {
+    atk: (1 + bonus(c, "armas")) * f, tiro: (1 + bonus(c, "arqueria")) * f, mag: 1 + bonus(c, "arcano"), hp: 1 + bonus(c, "armadura"),
+    mole: 1 + bonus(c, "runas"), cab: 1 + bonus(c, "equitacion"), rng: 1 + bonus(c, "alcance"),
+  };
+};
 export const dragonForce = (c: City): { atk: number; hp: number; regen: number } => {
   const d = c.dragon;
   const f = (1 + bonus(c, "escama")) * (1 + 0.02 * d.pearls);
@@ -70,6 +92,9 @@ export function power(c: City): number {
 /* --------------------------------------------------------------- avanzar el reloj */
 
 function produce(c: City, to: number): void {
+  // la buena cosecha puede acabarse a media cuenta
+  const z = c.boon.cosecha ?? 0;
+  if (z > c.t && z < to) produce(c, z);
   const dt = to - c.t;
   if (dt <= 0) return;
   const cap = capOf(c);
@@ -235,6 +260,34 @@ export function gainXp(c: City, xp: number): CityEvent[] {
   if (d.lvl >= DRAGON_MAX) d.xp = 0;
   return ev;
 }
+/** Lo que da una casilla del timón o de un cofre en esta ciudad. `x`: azar de 0 a 1, para los recursos. */
+export function prizeOf(c: City, s: Slot, x: number): Prize {
+  if (s.it) return { it: s.it, n: s.n ?? 1 };
+  if (s.asc) return { bag: { asc: ascuasAt(s.asc, c.b.fortaleza) } };
+  const r = RES[Math.min(RES.length - 1, Math.floor(x * RES.length))]!;
+  return { bag: { [r]: Math.round(rate(c, r) * (s.hours ?? 1)) } };
+}
+export function give(c: City, it: Items): void {
+  for (const id in it) c.it[id as ItemId] = has(c, id as ItemId) + (it[id as ItemId] ?? 0);
+}
+export function award(c: City, p: Prize): void {
+  if (p.it) give(c, { [p.it]: p.n ?? 1 });
+  if (p.bag) gain(c.bag, p.bag);
+}
+export function spend(c: City, id: ItemId, n = 1): void {
+  const left = has(c, id) - n;
+  if (left > 0) c.it[id] = left;
+  else delete c.it[id];
+}
+/** El trabajo en marcha que nombra una orden; null si ya acabó solo. */
+function jobOf(c: City, j: JobRef): { left: (now: number) => number; cut: (ms: number) => void } | null {
+  if (j.k === "train") {
+    const q: TrainJob | undefined = c.train[0];
+    return q && q.u === j.u && q.n === j.n ? { left: (now) => q.t0 + q.n * q.per - now, cut: (ms) => void (q.t0 -= ms) } : null;
+  }
+  const x = j.k === "build" ? c.builds.find((y) => y.b === j.b) : j.k === "study" ? (c.study?.id === j.id ? c.study : null) : j.k === "heal" ? c.heal : null;
+  return x ? { left: (now) => x.t1 - now, cut: (ms) => void ((x.t0 -= ms), (x.t1 -= ms)) } : null;
+}
 /** Suma recursos sin pasar del almacén (las ascuas no tienen tope). */
 export function store(c: City, b: Cost): Cost {
   const cap = capOf(c);
@@ -273,18 +326,43 @@ export function applyCity(c: City, cmd: CityCmd, now: number): CityEvent[] {
     }
     case "rush": {
       // si el trabajo ya acabó solo, no hay nada que cobrar ni de qué avisar
-      if (cmd.k === "train") {
-        const j = c.train[0];
-        if (!j || j.u !== cmd.u || j.n !== cmd.n) break;
-        need(c, { asc: rushCost(j.t0 + j.n * j.per - now) });
-        j.t0 = now - j.n * j.per;
-      } else {
-        const j = cmd.k === "build" ? c.builds.find((x) => x.b === cmd.b) : cmd.k === "study" ? (c.study?.id === cmd.id ? c.study : null) : c.heal;
-        if (!j) break;
-        need(c, { asc: rushCost(j.t1 - now) });
-        j.t1 = now;
-      }
+      const j = jobOf(c, cmd);
+      if (!j) break;
+      const left = j.left(now);
+      need(c, { asc: rushCost(left) });
+      j.cut(left);
       ev.push(...finish(c, now));
+      break;
+    }
+    case "burn": {
+      if (!own(VELAS, cmd.v)) fail("No existe esa vela.");
+      const x = whole(cmd.x);
+      if (!(x > 0) || x > has(c, cmd.v)) fail("Ya no te quedan velas de esas.");
+      const j = jobOf(c, cmd);
+      const left = j ? j.left(now) : 0;
+      if (!j || left <= 0) break;
+      const n = Math.min(x, Math.ceil(left / VELAS[cmd.v]));
+      spend(c, cmd.v, n);
+      c.c.vela += n;
+      j.cut(Math.min(left, n * VELAS[cmd.v]));
+      ev.push(...finish(c, now));
+      break;
+    }
+    case "use": {
+      const id = cmd.id;
+      if (id !== "tregua" && !own(BOONS, id)) fail("Eso no se usa así.");
+      if (!has(c, id)) fail(`Ya no te queda ${ITEMS[id].name.toLowerCase()}.`);
+      if (id === "tregua") {
+        if (c.war > now) fail("Tienes un ataque en camino a otra ciudad. La tregua se pide cuando llegue.");
+        const z = Math.max(c.shield, now) + TRUCE;
+        if (z > now + TRUCE_MAX) fail("Tu tregua ya no puede durar más. Guárdala para después.");
+        c.shield = z;
+      } else {
+        const z = Math.max(c.boon[id] ?? 0, now) + BOONS[id].hours * HOUR;
+        if (z > now + BOON_MAX) fail("Ya tienes para todo el día. Guárdalo para después.");
+        c.boon[id] = z;
+      }
+      spend(c, id);
       break;
     }
     case "stop": {
@@ -374,6 +452,10 @@ export function applyCity(c: City, cmd: CityCmd, now: number): CityEvent[] {
       c.quest++;
       gain(c.bag, q.gift);
       ev.push({ k: "got", bag: q.gift });
+      if (q.it) {
+        give(c, q.it);
+        ev.push({ k: "items", it: q.it });
+      }
       if (q.xp) ev.push(...gainXp(c, q.xp));
       if (q.troops) addArmy(c.troops, q.troops);
       break;
@@ -385,6 +467,10 @@ export function applyCity(c: City, cmd: CityCmd, now: number): CityEvent[] {
       c.day.ok[cmd.i] = true;
       gain(c.bag, q.gift);
       ev.push({ k: "got", bag: q.gift });
+      if (c.day.ok.every(Boolean)) {
+        give(c, DAILY_ITEMS);
+        ev.push({ k: "items", it: DAILY_ITEMS });
+      }
       break;
     }
     case "hide":
@@ -424,7 +510,7 @@ export function takeLosses(c: City, dead: Army, f = 1): Army {
 }
 /** Truena si alguna cuenta de la ciudad dejó de ser un número: así un error se nota donde nace y no se guarda. */
 export function sound(c: City): void {
-  for (const x of [c.t, c.shield, c.away, c.quest, c.dragon.lvl, c.dragon.xp, c.dragon.hp, power(c), ...Object.values(c.bag), ...Object.values(c.troops), ...Object.values(c.hurt)]) if (!(x >= 0) || x === Infinity) throw new Error("La ciudad quedó con cuentas imposibles");
+  for (const x of [c.t, c.shield, c.away, c.quest, c.dragon.lvl, c.dragon.xp, c.dragon.hp, power(c), c.war, ...Object.values(c.bag), ...Object.values(c.troops), ...Object.values(c.hurt), ...Object.values(c.it), ...Object.values(c.boon)]) if (!(x >= 0) || x === Infinity) throw new Error("La ciudad quedó con cuentas imposibles");
 }
 export const litFull = (c: City): boolean => c.lit.length >= litMax(c.b.fortaleza);
 export const coinsOf = (b: Cost): [Coin, number][] => COINS.filter((k) => (b[k] ?? 0) > 0).map((k) => [k, b[k]!]);

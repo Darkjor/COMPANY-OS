@@ -6,7 +6,7 @@ import type { Sfx } from "../render/battle.ts";
 import { saved } from "../app.ts";
 
 export type Mode = "titulo" | "ciudad" | "mapa" | "batalla";
-export type Ui = "toque" | "abre" | "construye" | "listo" | "moneda" | "entrena" | "estudia" | "dragona" | "victoria" | "derrota" | "alerta" | "error" | "marcha" | "nace";
+export type Ui = "toque" | "abre" | "construye" | "listo" | "moneda" | "entrena" | "estudia" | "dragona" | "victoria" | "derrota" | "alerta" | "error" | "marcha" | "nace" | "tic" | "cofre" | "vela";
 
 const SR = 32_000;
 const TAU = Math.PI * 2;
@@ -589,7 +589,7 @@ class Sound {
     return false;
   }
   play(k: Ui, v = 1): void {
-    if (this.early(k, 0.05)) return;
+    if (this.early(k, k === "tic" ? 0.03 : 0.05)) return;
     this.ui(k, this.c!.currentTime + 0.005, v);
   }
   ui(k: Ui, t: number, v: number): void {
@@ -641,6 +641,23 @@ class Sound {
       case "alerta":
         for (const d of [0, 0.55, 1.1]) this.ring("D4", t + d, 0.6 * v, to);
         this.drumAt("gran", t, 0.6 * v, to);
+        return;
+      case "tic":
+        // la uña de hueso contra una cabilla
+        this.gust(t, 0.025, 0.5 * v, 3400, 1500, 1.6, to, { a: 0.002 });
+        this.tone(t, 0.05, 0.34 * v, 880, 520, "triangle", to, 0.06);
+        return;
+      case "cofre":
+        // bisagras que rechinan, el golpe de la tapa y lo que brilla adentro
+        this.tone(t, 0.42, 0.1 * v, 210, 330, "sawtooth", to, 0.2);
+        this.gust(t, 0.42, 0.16 * v, 900, 1700, 5, to, { a: 0.12 });
+        this.drumAt("marco", t + 0.42, 0.55 * v, to);
+        ["D5", "A5", "D6", "F6"].forEach((n, i) => this.ring(n, t + 0.5 + i * 0.075, 0.2 * v, to, i * 0.2 - 0.3));
+        return;
+      case "vela":
+        this.gust(t, 0.3, 0.34 * v, 5200, 1500, 0.9, to, { a: 0.02 });
+        this.gust(t + 0.09, 0.42, 0.22 * v, 420, 900, 0.8, to, { a: 0.1 });
+        this.ring("A5", t + 0.12, 0.12 * v, to);
         return;
       case "dragona":
         this.hit(this.buf("arrullo", () => roar(0.9, 74, 0.72)), t, 0.4 * v, to, { lp: 900, wet: 0.2 });

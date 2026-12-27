@@ -96,6 +96,55 @@ button.mini:hover { filter: brightness(1.15); }
 .bueno { color: var(--bien); }
 .portada .invita { display: flex; align-items: center; gap: 8px; margin: -6px 0 14px; padding: 7px 14px; border-radius: var(--escama); background: rgb(226 163 42 / .16); box-shadow: inset 0 0 0 1px rgb(255 208 106 / .4); color: var(--azafran2); font-weight: 650; }
 .renglon:disabled { cursor: default; }
+/* velas junto a una espera */
+.velas { display: flex; flex-wrap: wrap; gap: 7px; }
+.vela { display: inline-flex; align-items: center; gap: 5px; min-height: 42px; padding: 3px 12px 3px 6px; border-radius: 3px 12px; color: #5a3b08; background: linear-gradient(#fffaf0, #f8e8c4); box-shadow: inset 0 0 0 1.5px #dfbf7c; font-size: 14.5px; white-space: nowrap; }
+.vela:hover { filter: brightness(1.04); }
+.vela:active { transform: translateY(1px); }
+.vela b { font-weight: 650; }
+.vela small { font-size: 13.5px; color: #7d5a1f; }
+.vela.sobra { color: #32210a; background: linear-gradient(#f5c04f, #d38a13); }
+.cola.mejora .ic { color: #8fe0a0; }
+.co-llave, .co-v5, .co-v15, .co-v60, .co-v180, .co-v480 { color: #c98a1c; } .co-viento { color: #3f8fa3; } .co-cosecha { color: #d99a2b; } .co-filo { color: #b3203c; } .co-temple { color: #2f8f83; } .co-tregua { color: #8d7d96; }
+.gana { display: grid; gap: 9px; justify-items: center; }
+/* timón y cofres */
+.centro { text-align: center; text-wrap: balance; }
+.cuerpo .centro { position: static; }
+.rueda { position: relative; width: min(100%, 340px); aspect-ratio: 1; margin: 14px auto 12px; filter: drop-shadow(0 10px 16px rgb(27 21 32 / .45)); }
+.rueda .gira { position: absolute; inset: 0; will-change: transform; }
+.rueda .gira > svg, .rueda .aro { position: absolute; inset: 0; width: 100%; height: 100%; }
+.rueda .premio { position: absolute; inset: 0; display: grid; justify-items: center; align-content: start; padding-top: 19.5%; }
+.rueda .premio > * { width: 13.5%; height: auto; filter: drop-shadow(0 2px 3px rgb(0 0 0 / .55)); color: #fff3d4; }
+.rueda .premio.fino > * { width: 10.5%; }
+.rueda .una { position: absolute; z-index: 1; left: 50%; top: -5%; width: 13%; margin-left: -6.5%; transform-origin: 50% 12%; filter: drop-shadow(0 3px 3px rgb(27 21 32 / .5)); }
+.rueda .una > * { width: 100%; display: block; }
+.gano { display: flex; align-items: center; gap: 14px; padding: 12px 15px; border-radius: var(--escama); background: linear-gradient(#fdf3da, #f8e3b3); box-shadow: inset 0 0 0 1.5px #dfbf7c; animation: cae .25s; }
+.gano > img, .gano > .ic { flex: none; }
+.gano small { display: block; color: #7d5a1f; font-weight: 600; }
+.gano b { display: block; font: 700 23px/1.05 var(--titulo); margin: 2px 0 4px; }
+.gano .nota { display: block; color: #6b5330; }
+.gano .btn { margin-top: 9px; }
+.cofre { position: relative; display: grid; place-items: center; width: min(100%, 330px); aspect-ratio: 11 / 9; margin: 2px auto 8px; color: #8a5a2c; }
+.cofre img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transition: opacity .16s; }
+.cofre .destapado { opacity: 0; }
+.cofre.abierto .tapado { opacity: 0; }
+.cofre.abierto .destapado { opacity: 1; }
+.cofre::before { content: ""; position: absolute; inset: 0; background: radial-gradient(circle at 50% 46%, rgb(255 190 90 / .85), rgb(255 150 50 / .25) 38%, rgb(255 150 50 / 0) 66%); opacity: 0; transform: scale(.6); transition: opacity .3s, transform .6s; }
+.cofre.abierto::before { opacity: 1; transform: none; }
+.cofre.tiembla { animation: tiembla .13s linear infinite; }
+@keyframes tiembla { 0%, 100% { transform: rotate(-1.300deg) translateY(0); } 50% { transform: rotate(1.300deg) translateY(-2px); } }
+.premios { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
+.premios .carta { display: grid; justify-items: center; align-content: start; gap: 6px; padding: 10px 7px; text-align: center; font-size: 14px; line-height: 1.2; animation: brota .32s cubic-bezier(.2,1.3,.4,1) backwards; }
+.premios .carta b { font-weight: 650; }
+.premios.quietos .carta { animation: none; }
+@media (max-height: 480px) and (orientation: landscape) {
+  /* acostado, todo lo que se mira tiene que caber sobre el botón */
+  .rueda { width: min(52vh, 230px); margin: 12px auto 8px; }
+  .cofre { width: min(56vh, 240px); }
+  .velas { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .vela { flex: none; min-height: 40px; }
+}
+@keyframes brota { from { opacity: 0; transform: translateY(-26px) scale(.7); } }
 /* privacidad y reglas */
 .leer { text-align: left; }
 .leer h3 { font: 700 21px/1.1 var(--titulo); margin-top: 6px; }

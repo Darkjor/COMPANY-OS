@@ -12,6 +12,8 @@ export interface Env {
   local?: boolean;
   /** Huella de las reglas. Va en cada respuesta, para que una pestaña vieja sepa que debe recargar. */
   v?: string;
+  /** La suerte, de 0 a 1. Solo la cambian las pruebas. */
+  luck?: () => number;
 }
 type Body = Record<string, unknown> & { op?: string; k?: string };
 interface Account { uid: string; name: string; w: string; salt?: string; pass?: string; rescue?: string; born: number }
@@ -204,6 +206,7 @@ export async function handle(env: Env, raw: unknown, ip = ""): Promise<object> {
     if (!env.local) limit(`ip:${ip}`, 1500, 60_000, now);
     limit(`llave:${id}`, 240, 60_000, now);
     const answer = async (g: Game, d: CityDoc): Promise<object> => {
+      if (env.luck) g.luck = env.luck;
       const out = await run(g, d, op, b, id);
       if (!("bye" in out) && !("noState" in out)) (out as { state?: unknown }).state = await g.state(d);
       delete (out as { noState?: unknown }).noState;
@@ -307,6 +310,10 @@ async function run(g: Game, d: CityDoc, op: string, b: Body, tok: string): Promi
       return {};
     case "fight":
       return await g.fight(d, str(b.id), Array.isArray(b.orders) ? cleanOrders(b.orders) : null);
+    case "spin":
+      return { noState: true, spin: g.spin(d) };
+    case "chest":
+      return { noState: true, got: g.chest(d, str(b.i).slice(0, 24), num(b.n)) };
     case "reports":
       return { reports: await g.reports(d) };
     case "spied": {

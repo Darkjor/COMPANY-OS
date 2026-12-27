@@ -1,6 +1,6 @@
 /** Encargos de Yesca: la cadena que enseña el juego y los tres de cada día. */
 import { BUILDINGS, KNOW, stageOf, TROOPS } from "./data.ts";
-import type { Army, BuildingId, City, Cost, Counters, KnowId, TroopId } from "./types.ts";
+import type { Army, BuildingId, City, Cost, Counters, Items, KnowId, TroopId } from "./types.ts";
 
 export type Goal =
   | { k: "hatch" }
@@ -12,7 +12,7 @@ export type Goal =
   | { k: "line" }
   | { k: "lit"; n: number }
   | { k: "tide"; n: number };
-export interface Quest { id: string; name: string; say: string; goal: Goal; gift: Cost; xp?: number; troops?: Army; go: string }
+export interface Quest { id: string; name: string; say: string; goal: Goal; gift: Cost; it?: Items; xp?: number; troops?: Army; go: string }
 
 const q = (id: string, name: string, say: string, goal: Goal, gift: Cost, go: string, extra: Partial<Quest> = {}): Quest => ({ id, name, say, goal, gift, go, ...extra });
 const b = (x: BuildingId, l: number): Goal => ({ k: "b", b: x, l });
@@ -39,6 +39,9 @@ export const QUESTS: readonly Quest[] = [
   q("feed1", "Dragona con hambre", "Come cada dos horas y crece con cada bocado. Como todas las crías, no da las gracias.", c("feed", 1), { com: 1500, asc: 10 }, "nido"),
   q("ruina1", "Lo que quedó", "Allá abajo hay una torre partida. Ve y dime qué encuentras. Yo ya no bajo escaleras.", c("ruin", 1), { pie: 1500, hie: 1000, asc: 25 }, "ruin"),
   q("fort3", "Tres pisos", "Se ve desde el valle. Es lo bueno y lo malo.", b("fortaleza", 3), { com: 3000, mad: 3000, pie: 2500, hie: 1200, asc: 25 }, "b:fortaleza"),
+  q("timon", "Lo único que salvé", "Es el timón de mi barco. Lo colgué en la torre y sigue buscando el rumbo. Gíralo una vez al día: siempre trae algo.", c("spin", 1), { com: 1500, mad: 1500 }, "timon", { it: { llave: 1 } }),
+  q("cofre", "Lo que sube la Marea", "La Bruma devuelve cofres de los barcos que se tragó. Las llaves, en cambio, las guardé yo. Abre uno.", c("chest", 1), { com: 1500, hie: 800 }, "cofre", { it: { v5: 3 } }),
+  q("vela", "Una vela menos", "A bordo medíamos las guardias con velas marcadas. Enciende una junto a una obra y verás cómo corre.", c("vela", 1), { mad: 1500, pie: 1500, asc: 10 }, "vela", { it: { v15: 1 } }),
   q("nido2", "Más nido", "Ya no cabe en el cesto. Tu dragona solo puede crecer lo que crezca su Nido.", b("nido", 2), { com: 2500, pie: 1800 }, "b:nido"),
   q("arqueros90", "Noventa", "El nivel 2 pide noventa. Tienen sabuesos: corren mucho y no saludan.", c("campL", 2), { com: 3000, mad: 3500, asc: 20 }, "camp:2"),
   q("almacen1", "Bajo llave", "Un vecino con hambre es peor que la Bruma. Lo que escondas en el Almacén no te lo quita nadie.", b("almacen", 1), { com: 2500, mad: 2500, pie: 1500 }, "b:almacen"),
@@ -104,6 +107,7 @@ export function goalText(g: Goal): string {
       const t: Partial<Record<keyof Counters, string>> = {
         gate: "Defiende la puerta", camp: g.n === 1 ? "Arrasa un campamento" : `Arrasa ${g.n} campamentos`, campL: `Arrasa un campamento de nivel ${g.n}`, feed: "Dale de comer a tu dragona", ruin: "Explora unas ruinas",
         scout: "Manda un halcón a explorar", hold: "Vence a un señorío", boss: "Ataca a Nácar", send: "Únete a una Cordada o funda una", pvp: "Vence a otra ciudad", skill: `Usa ${g.n} habilidades en batalla`,
+        spin: "Gira el timón de Yesca", chest: "Abre un cofre hundido", vela: "Enciende una vela junto a un trabajo",
       };
       return t[g.c] ?? "";
     }
@@ -114,6 +118,8 @@ export function goalText(g: Goal): string {
 
 /** Día de juego: cambia a medianoche del centro de México (UTC−6). */
 export const dayOf = (now: number): number => Math.floor((now - 6 * 3_600_000) / 86_400_000);
+/** A qué hora empieza el día que sigue. */
+export const nextDay = (now: number): number => (dayOf(now) + 1) * 86_400_000 + 6 * 3_600_000;
 export interface Daily { name: string; c: keyof Counters; n: number; gift: Cost }
 export function DAILY(x: City): Daily[] {
   const f = Math.max(1, x.b.fortaleza);

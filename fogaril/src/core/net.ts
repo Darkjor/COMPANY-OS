@@ -1,6 +1,6 @@
 /** Lo que viaja entre el navegador y el servidor. */
 import type { BattleCfg, Order } from "./battle.ts";
-import type { Army, City, Cost, FormId, KnowId, LineId, Res, TroopId } from "./types.ts";
+import type { Army, BoonId, City, Cost, FormId, Items, KnowId, LineId, Res, TroopId } from "./types.ts";
 
 export type MarchKind = "camp" | "fogaril" | "senorio" | "galeon" | "ruina" | "ciudad" | "puesto" | "halcon" | "nacar";
 export interface March {
@@ -42,10 +42,12 @@ export interface Report {
   ally?: Army;
   allyDead?: Army;
   loot?: Cost;
+  /** Llaves y demás cosas que se ganaron. */
+  it?: Items;
   xp?: number;
   dragon?: number;
   dmg?: number;
-  spy?: { bag: Cost; safe: number; troops: Army | null; b: Partial<City["b"]> | null; dragon: { lvl: number; line: LineId | null; home: boolean } | null };
+  spy?: { bag: Cost; safe: number; troops: Army | null; b: Partial<City["b"]> | null; dragon: { lvl: number; line: LineId | null; home: boolean } | null; /** Mejoras que tenía encendidas. */ boon?: BoonId[] };
   replay?: boolean;
   seen?: boolean;
   /** La batalla de la que salió y si se ganó: así se puede volver a preguntar por ella. */

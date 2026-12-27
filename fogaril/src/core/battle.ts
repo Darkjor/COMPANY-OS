@@ -134,6 +134,8 @@ const SWAT = 0.45;
 const covers = (r: Role): boolean => r === "linea" || r === "mole" || r === "monta" || r === "jefe";
 /** Daño extra que recibe un tirador sin defensa. */
 const PANIC_HURT = 2.4;
+/** Desde lo alto de una muralla en pie se tira más lejos: quien ataca cruza ese trecho sin poder contestar. */
+const HIGH = 1.3;
 /** Cuánto les dura el susto desde el último golpe. */
 const PANIC_TICKS = 60;
 /** Caídos por ahogados que se levantan de su lado. */
@@ -417,7 +419,8 @@ export class Battle {
     const S = this.cfg.sides[s.side];
     const dir = s.side === 0 ? 1 : -1;
     const def = s.def;
-    const rng = def.rng * (def.rng > 4 ? S.mods.rng * (S.form === "abanico" ? 1.06 : 1) : 1);
+    const up = this.wall && this.wall.side === s.side && this.wall.hp > 0 && s.role === "tiro";
+    const rng = def.rng * (def.rng > 4 ? S.mods.rng * (S.form === "abanico" ? 1.06 : 1) * (up ? HIGH : 1) : 1);
 
     if (def.heal && s.cd === 0) {
       let w: Squad | null = null;

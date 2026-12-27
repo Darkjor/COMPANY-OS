@@ -18,6 +18,12 @@ export type KnowId =
   | "arrullo" | "fuelle" | "escama";
 export type LineId = "brasa" | "basalto" | "tormenta";
 export type FormId = "muro" | "cuna" | "abanico";
+/** Velas marcadas: cada una le quita tiempo a una espera. */
+export type VelaId = "v5" | "v15" | "v60" | "v180" | "v480";
+/** Mejoras que duran unas horas. */
+export type BoonId = "cosecha" | "viento" | "filo" | "temple";
+export type ItemId = VelaId | BoonId | "tregua" | "llave";
+export type Items = Partial<Record<ItemId, number>>;
 
 export interface BuildJob { b: BuildingId; l: number; t0: number; t1: number }
 /** Tanda de tropa: salen de una en una cada `per` ms. */
@@ -44,7 +50,7 @@ export interface Dragon {
 export interface Counters {
   camp: number; campL: number; beacon: number; train: number; archer: number; feed: number; study: number;
   direct: number; skill: number; ruin: number; hold: number; pvp: number; scout: number; boss: number; tide: number; send: number;
-  loot: number; kill: number; gate: number;
+  loot: number; kill: number; gate: number; spin: number; chest: number; vela: number;
 }
 
 /** Fogaril en poder de la ciudad: q, r, recurso y nivel. */
@@ -80,17 +86,27 @@ export interface City {
   away: number;
   /** Nácar: en qué vuelta le pegó por última vez, cuánto daño le lleva hecho en ella (cero si ya se le pagó) y los intentos de hoy. */
   boss: { n: number; dmg: number; used: number; next: number };
+  /** Lo que guarda para usar cuando quiera. */
+  it: Items;
+  /** Hasta cuándo dura cada mejora encendida. */
+  boon: Partial<Record<BoonId, number>>;
+  /** El último día que giró el timón, en qué casilla cayó y qué le dio. */
+  spin: { d: number; i: number; got: { it?: ItemId; n?: number; bag?: Cost } | null };
+  /** Hasta cuándo tiene un ataque suyo en camino a la ciudad de otra persona: mientras, no puede pedir tregua. */
+  war: number;
 }
+
+/** Un trabajo en marcha, por su nombre y no por su lugar en la fila: entre el toque y el servidor la fila pudo avanzar. */
+export type JobRef = { k: "build"; b: BuildingId } | { k: "train"; u: TroopId; n: number } | { k: "study"; id: KnowId } | { k: "heal" };
 
 export type CityCmd =
   | { t: "hatch"; name: string }
   | { t: "dragonName"; name: string }
   | { t: "build"; b: BuildingId }
-  // apurar o detener nombra el trabajo, no su lugar en la fila: entre el toque y el servidor la fila pudo avanzar
-  | { t: "rush"; k: "build"; b: BuildingId }
-  | { t: "rush"; k: "train"; u: TroopId; n: number }
-  | { t: "rush"; k: "study"; id: KnowId }
-  | { t: "rush"; k: "heal" }
+  | ({ t: "rush" } & JobRef)
+  /** Enciende hasta `x` velas junto a un trabajo. Solo se gastan las que hacen falta. */
+  | ({ t: "burn"; v: VelaId; x: number } & JobRef)
+  | { t: "use"; id: BoonId | "tregua" }
   | { t: "stop"; k: "build"; b: BuildingId }
   | { t: "stop"; k: "train"; i: number; u: TroopId; n: number }
   | { t: "stop"; k: "study"; id: KnowId }
@@ -110,7 +126,8 @@ export type CityEvent =
   | { k: "studied"; id: KnowId; l: number }
   | { k: "healed"; n: number }
   | { k: "dragonUp"; l: number }
-  | { k: "got"; bag: Cost };
+  | { k: "got"; bag: Cost }
+  | { k: "items"; it: Items };
 
 /** Error con mensaje para el jugador. */
 export class GameError extends Error {}

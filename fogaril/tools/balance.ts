@@ -1,16 +1,26 @@
-/** Jugador automático: juega solo durante días y cuenta a qué ritmo avanza. Sirve para afinar costos y tiempos. */
+/**
+ * Jugador automático: juega solo durante días y cuenta a qué ritmo avanza. Sirve para afinar costos y tiempos.
+ *   node tools/balance.ts 5            cinco días
+ *   node tools/balance.ts 5 -v         contando todo conforme pasa
+ *   node tools/balance.ts 5 --llaves=10   como quien abre diez cofres más cada día
+ *   node tools/balance.ts 5 --sin      sin timón, cofres ni velas
+ */
 import { forecast } from "../src/core/battle.ts";
 import { advance, applyCity, buildBlock, capOf, know, nextLevel, power, rate, roomMax, roomUsed, store, studyBlock, takeLosses, trainBlock, gainXp, healPlan, workSecs } from "../src/core/city.ts";
 import { addArmy, armyCount, armyThreat, BUILDING_IDS, buildCost, canPay, crewsAt, FORT_NEEDS, HOUR, KNOW_IDS, knowCost, litMax, marchMax, MIN, rushCost, TROOPS, UNITS } from "../src/core/data.ts";
 import { dist } from "../src/core/hex.ts";
-import { QUESTS, questAt, questDone } from "../src/core/quests.ts";
-import { newCity } from "../src/core/city.ts";
+import { CHEST, CHEST_DRAWS, DAILY_ITEMS, draw, has, tideItems, VELA_IDS, VELAS, WHEEL } from "../src/core/premios.ts";
+import { DAILY, dailyDone, dayOf, QUESTS, questAt, questDone } from "../src/core/quests.ts";
+import { Rng } from "../src/core/rng.ts";
+import { award, give, newCity, prizeOf, spend } from "../src/core/city.ts";
 import type { Army, BuildingId, City, CityCmd, KnowId, TroopId, UnitId } from "../src/core/types.ts";
 import { canFly, carry, guard, loadOf, mySide, respawn, siteCfg, siteLoot, siteXp, tideCfg, tideGift, tideXp, TIDE_REST } from "../src/core/war.ts";
 import { inReach, marchSecs, sitesIn, spotOf, type Site } from "../src/core/world.ts";
 
 const DAYS = Number(process.argv[2] ?? 5);
 const LOUD = process.argv.includes("-v");
+const EXTRA = Number(process.argv.find((x) => x.startsWith("--llaves="))?.slice(9) ?? 0);
+const PRIZES = !process.argv.includes("--sin");
 const seed = 7;
 const home = spotOf(0)!;
 let now = 1_800_000_000_000;
@@ -97,6 +107,51 @@ function returns(): void {
   }
   out = out.filter((x) => x.back > now);
 }
+const dice = new Rng(seed);
+const rnd = (): number => dice.next();
+let today = 0;
+let opened = 0;
+let burnt = 0;
+/** Gira el timón, cobra los encargos del día, abre sus cofres y enciende cada vela donde no sobre nada. */
+function prizes(): void {
+  if (c.b.fortaleza < 3) return;
+  const day = dayOf(now);
+  if (!PRIZES) {
+    // sin premios, los encargos que los piden se dan por hechos para no atorarse
+    for (const k of ["spin", "chest", "vela"] as const) c.c[k] = Math.max(1, c.c[k]);
+    c.it = {};
+    return;
+  }
+  if (c.spin.d !== day || !c.spin.got) {
+    const i = draw(WHEEL, rnd());
+    const got = prizeOf(c, WHEEL[i]!, rnd());
+    award(c, got);
+    c.spin = { d: day, i, got };
+    c.c.spin++;
+  }
+  if (today !== day) {
+    today = day;
+    if (EXTRA) give(c, { llave: EXTRA });
+  }
+  DAILY(c).forEach((x, i) => !c.day.ok[i] && dailyDone(c, x) && act({ t: "daily", i }));
+  while (has(c, "llave")) {
+    spend(c, "llave");
+    c.c.chest++;
+    opened++;
+    for (let i = 0; i < CHEST_DRAWS; i++) award(c, prizeOf(c, CHEST[draw(CHEST, rnd())]!, rnd()));
+  }
+  for (const id of ["cosecha", "viento", "filo"] as const) if (has(c, id)) act({ t: "use", id });
+  for (const v of [...VELA_IDS].reverse()) {
+    for (const j of [...c.builds].sort((x, y) => y.t1 - x.t1)) {
+      const x = Math.min(has(c, v), Math.floor((j.t1 - now) / VELAS[v]));
+      if (x > 0 && act({ t: "burn", v, x, k: "build", b: j.b })) burnt += x * VELAS[v];
+    }
+    if (c.study) {
+      const x = Math.min(has(c, v), Math.floor((c.study.t1 - now) / VELAS[v]));
+      if (x > 0 && act({ t: "burn", v, x, k: "study", id: c.study.id })) burnt += x * VELAS[v];
+    }
+  }
+}
 const KP: KnowId[] = ["arqueria", "disciplina", "alcance", "agricultura", "tala", "arrullo", "canteria", "forja", "arquitectura", "escama", "medicina", "marcha", "despensa", "fuelle", "armadura", "armas", "arcano", "runas", "cetreria", "equitacion"];
 function think(): void {
   advance(c, now);
@@ -148,6 +203,7 @@ function think(): void {
     const cost = rushCost(j.t1 - now);
     if (cost && cost <= Math.max(3, c.bag.asc * 0.05)) act({ t: "rush", k: "build", b: j.b });
   }
+  prizes();
   if (q?.goal.k === "tide" || (c.b.muralla > 0 && c.tide.next <= now)) {
     if (c.tide.next <= now && !out.length) {
       const n = c.tide.best + 1;
@@ -159,6 +215,7 @@ function think(): void {
         if (canFly(c)) c.dragon.hp = f.drake;
         store(c, tideGift(n));
         gainXp(c, tideXp(n));
+        give(c, tideItems(n));
         if (n < 4 || n % 5 === 0) mark(`marea ${n}`);
       }
       c.tide.next = now + TIDE_REST;
@@ -196,4 +253,5 @@ while (now - t0 < DAYS * 24 * HOUR) {
 if (!LOUD) console.log(marks.join("\n"));
 const q = QUESTS[c.quest];
 console.log("encargo pendiente:", c.quest, q?.name, q ? questAt(c, q.goal) : "", "| edificios", BUILDING_IDS.map((b) => `${b.slice(0, 4)}${c.b[b]}`).join(" "), "| saberes", KNOW_IDS.map((k) => `${k.slice(0, 4)}${know(c, k)}`).join(" "));
+console.log(`cofres ${opened} · velas encendidas ${(burnt / HOUR).toFixed(1)} h · llave por los encargos del día: ${DAILY_ITEMS.llave}`);
 console.log(((performance.now() - wall) / 1000).toFixed(1), "s", workSecs(c, "granja", 2), healPlan(c).ms);

@@ -1,6 +1,7 @@
 /** Las cuentas de un mundo: todo lo que siempre debe cuadrar entre documentos. Devuelve lo que no cuadra; si está sano, nada. Solo lee. */
-import { armyRoom } from "../src/core/data.ts";
+import { armyRoom, own } from "../src/core/data.ts";
 import { key } from "../src/core/hex.ts";
+import { BOON_MAX, BOONS, ITEMS } from "../src/core/premios.ts";
 import { spotOf } from "../src/core/world.ts";
 import type { CityDoc, Cordada, MarchDoc, PostDoc, SiteDoc, TicketDoc, World } from "../src/server/game.ts";
 import type { Store } from "../src/server/store.ts";
@@ -29,11 +30,14 @@ export async function cuentas(store: Store, w: string): Promise<{ mal: string[];
       at.add(key(d.q, d.r));
       for (const [r, n] of Object.entries(c.bag)) if (!(n >= 0) || !Number.isFinite(n)) mal.push(`${who}: ${r} = ${n}`);
       for (const [k, a] of [["tropa", c.troops], ["heridos", c.hurt]] as const) for (const [u, n] of Object.entries(a)) if (!(n! >= 0) || !Number.isInteger(n)) mal.push(`${who}: ${k} ${u} = ${n}`);
+      for (const [k, n] of Object.entries(c.it)) if (!own(ITEMS, k) || !(n! > 0) || !Number.isInteger(n)) mal.push(`${who}: guarda ${k} = ${n}`);
+      for (const [k, z] of Object.entries(c.boon)) if (!own(BOONS, k) || !(z! >= 0 && z! <= c.t + BOON_MAX)) mal.push(`${who}: ${k} encendida hasta ${z}`);
       if (d.bot !== undefined) continue;
       const m = mar.filter((x) => x.uid === d.uid);
       const p = pst.filter((x) => x.uid === d.uid);
       const away = m.reduce((s, x) => s + x.rm, 0) + p.reduce((s, x) => s + armyRoom(x.army), 0);
       if (away !== c.away) mal.push(`${who}: dice tener ${c.away} lugares fuera y son ${away}`);
+      if (m.some((x) => x.war && x.st === "go" && x.t1 > c.war)) mal.push(`${who}: ataca a otra persona y podría pedir tregua`);
       const fly = m.some((x) => x.dragon) || fgt.some((x) => x.uid === d.uid && x.dragon);
       if (c.dragon.out && !fly) mal.push(`${who}: su dragona salió y no va con nadie`);
       if (!c.dragon.out && m.some((x) => x.dragon)) mal.push(`${who}: su dragona está en casa y también en camino`);

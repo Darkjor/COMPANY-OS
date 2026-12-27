@@ -3,9 +3,11 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { coinsOf } from "../../core/city.ts";
 import { COIN_NAME, ROLE_NAME, rushCost, UNITS, type Role } from "../../core/data.ts";
-import type { Army, Bag, Coin, Cost, UnitId } from "../../core/types.ts";
+import { ITEM_IDS, ITEMS, VELA_IDS, VELAS } from "../../core/premios.ts";
+import type { Army, Bag, Coin, Cost, ItemId, Items, JobRef, UnitId, VelaId } from "../../core/types.ts";
 import { app } from "../app.ts";
 import { ART, coinArt, portrait, sheetOf, url } from "../art.ts";
+import { snd } from "../audio/sound.ts";
 import { roomy, stage } from "../stage.ts";
 import { Icon, type IconName } from "./icons.tsx";
 import { nav } from "./nav.ts";
@@ -49,6 +51,25 @@ export const ROLE_ICON: Record<Role, IconName> = { carga: "carga", linea: "espad
 
 export function CoinPic({ c, s = 24 }: { c: Coin; s?: number }) {
   return ART.ico.includes(c) ? <img src={coinArt(c)} width={s} height={s} alt="" /> : <Icon n={c} s={s} c={`co-${c}`} />;
+}
+const ITEM_ICON: Record<ItemId, IconName> = { v5: "vela", v15: "vela", v60: "vela", v180: "vela", v480: "vela", cosecha: "com", viento: "viento", filo: "espada", temple: "escudo", tregua: "bandera", llave: "llave" };
+export const itemIcon = (id: ItemId): IconName => ITEM_ICON[id];
+/** Algo que se guarda: su pintura, o su silueta mientras no la tenga. */
+export function ItemPic({ id, s = 24 }: { id: ItemId; s?: number }) {
+  return ART.ico.includes(id) ? <img src={url(`ico/${id}`)} width={s} height={s} alt="" /> : <Icon n={ITEM_ICON[id]} s={s} c={`co-${id}`} />;
+}
+/** Llaves, velas y mejoras que se ganan. */
+export function Things({ it, s = 24 }: { it: Items; s?: number }) {
+  return (
+    <span class="costos">
+      {ITEM_IDS.filter((id) => it[id]).map((id) => (
+        <span key={id} class="costo num" title={ITEMS[id].name}>
+          <ItemPic id={id} s={s} />
+          {full(it[id]!)} {ITEMS[id].name.toLowerCase()}
+        </span>
+      ))}
+    </span>
+  );
 }
 export function Costs({ c, have }: { c: Cost; have?: Bag }) {
   const l = coinsOf(c);
@@ -254,6 +275,38 @@ export function Rush({ ms, go, hot }: { ms: number; go: () => void; hot?: boolea
         "Terminar gratis"
       )}
     </button>
+  );
+}
+/** «15 min», «3 h». */
+export const velaTime = (v: VelaId): string => (VELAS[v] < 3_600_000 ? `${VELAS[v] / 60_000} min` : `${VELAS[v] / 3_600_000} h`);
+function Vela({ v, n, ms, go, hot }: { v: VelaId; n: number; ms: number; go: () => void; hot: boolean }) {
+  // si le sobra más de la mitad, pregunta antes de gastarla
+  const much = VELAS[v] > ms * 2 && VELAS[v] > 600_000;
+  const [sure, set] = useState(false);
+  useEffect(() => {
+    if (!sure) return;
+    const t = setTimeout(() => set(false), 3500);
+    return () => clearTimeout(t);
+  }, [sure]);
+  return (
+    <button type="button" class={`vela ${sure ? "sobra" : ""} ${hot ? "guia" : ""}`} aria-label={`${ITEMS[v].name}: tienes ${n}`} onClick={() => (much && !sure ? set(true) : (set(false), go()))}>
+      <ItemPic id={v} s={26} />
+      <b class="num">{sure ? "¿Gastarla?" : velaTime(v)}</b>
+      {sure ? null : <small class="num">×{full(n)}</small>}
+    </button>
+  );
+}
+/** Las velas que tienes, junto a lo que está en marcha: cada toque enciende una. */
+export function Velas({ ms, job, hot = false }: { ms: number; job: JobRef; hot?: boolean }) {
+  const c = app.city();
+  const l = VELA_IDS.filter((v) => c.it[v]);
+  if (!l.length || ms < 60_000) return null;
+  // la guía señala la que mejor le queda
+  const best = [...l].reverse().find((v) => VELAS[v] <= ms) ?? l[0];
+  return (
+    <div class="velas" role="group" aria-label="Encender una vela">
+      {l.map((v) => <Vela key={v} v={v} n={c.it[v]!} ms={ms} hot={hot && v === best} go={() => void (app.do({ t: "burn", v, x: 1, ...job }) && snd.play("vela"))} />)}
+    </div>
   );
 }
 /** Botón que pide un segundo toque antes de hacer algo que no se deshace. */

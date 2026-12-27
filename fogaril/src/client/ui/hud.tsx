@@ -2,6 +2,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import { buildBlock, capOf, rate } from "../../core/city.ts";
+import { BOON_IDS, ITEMS, live } from "../../core/premios.ts";
 import { BUILDING_IDS, BUILDINGS, buildCost, canPay, COIN_NAME, COINS, crewsAt, dragonNeed, MAX_LEVEL, RES } from "../../core/data.ts";
 import { questAt, goalText, DAILY, dailyDone } from "../../core/quests.ts";
 import type { BuildingId, Res } from "../../core/types.ts";
@@ -10,9 +11,10 @@ import { ART, dragonArt, url, yescaPic } from "../art.ts";
 import { snd } from "../audio/sound.ts";
 import { roomy } from "../stage.ts";
 import { Icon, type IconName } from "./icons.tsx";
-import { bg, CoinPic, Costs, dur, fmt, full, HexBase } from "./kit.tsx";
+import { bg, CoinPic, Costs, dur, fmt, full, HexBase, itemIcon, Things } from "./kit.tsx";
 import { newPages } from "./libro.tsx";
-import { city, follow, hint, leads, map, nav, type Hint } from "./nav.ts";
+import { city, follow, hint, leads, map, nav, nextBuild, type Hint } from "./nav.ts";
+import { canSpin, wheelOpen } from "./timon.tsx";
 
 export const YESCA = "Yesca";
 
@@ -105,16 +107,17 @@ function Queues() {
   if (q) out.push(<Pill key="t" n="espada" t={dur(c.train.reduce((a, j, i) => a + (i ? j.n * j.per : j.t0 + j.n * j.per - now), 0))} label="Entrenamiento" go={() => nav.building("cuartel", { tab: 0 })} />);
   if (c.study) out.push(<Pill key="s" n="libro" t={dur(c.study.t1 - now)} label="Investigación" go={() => nav.building("academia", { tab: 0 })} />);
   if (c.heal) out.push(<Pill key="h" n="cruz" t={dur(c.heal.t1 - now)} label="Enfermería" go={() => nav.building("enfermeria", { tab: 0 })} />);
+  // las mejoras encendidas caben en una sola: la que se acaba primero y cuántas más hay
+  const on = BOON_IDS.filter((b) => live(c, b)).sort((a, b) => c.boon[a]! - c.boon[b]!);
+  if (on[0]) out.push(<Pill key="m" n={itemIcon(on[0])} c="mejora" t={`${dur(c.boon[on[0]]! - now)}${on.length > 1 ? ` +${on.length - 1}` : ""}`} label={ITEMS[on[0]].name} go={() => nav.open({ k: "timon", tab: 2 })} />);
   const ms = s.marches.filter((m) => m.st !== "wait").sort((a, b) => a.t1 - b.t1);
   for (const m of ms.slice(0, 3)) out.push(<Pill key={m.id} n={m.kind === "halcon" ? "halcon" : m.st === "back" ? "casa" : "bota"} t={dur(m.t1 - now)} label={m.st === "back" ? `Vuelven de ${m.name}` : `Van a ${m.name}`} go={() => (nav.go("map"), map.focus(...(m.st === "back" ? ([s.me.q, s.me.r] as const) : m.to)))} />);
   if (ms.length > 3) out.push(<Pill key="mas" n="bota" t={`+${ms.length - 3}`} label="Más ejércitos" go={() => nav.open({ k: "ejercito" })} />);
   return <div class="colas">{out}</div>;
 }
-/** Lleva al edificio que más conviene subir: el más atrasado que se pueda pagar. */
 function nextWork(): void {
-  const c = app.city();
-  const l = BUILDING_IDS.filter((b) => !buildBlock(c, b)).sort((a, b) => Number(canPay(c.bag, buildCost(b, c.b[b] + 1))) - Number(canPay(c.bag, buildCost(a, c.b[a] + 1))) || c.b[a] - c.b[b]);
-  if (l[0]) nav.building(l[0], { tab: 1 });
+  const b = nextBuild(app.city());
+  if (b) nav.building(b, { tab: 1 });
 }
 
 export function Top({ h }: { h: Hint | null }) {
@@ -160,7 +163,7 @@ export function Bottom({ h }: { h: Hint | null }) {
           <span>{flip === "map" ? "Mapa" : "Ciudad"}</span>
         </button>
         <Item n="cordada" t="Cordada" on={on === "cordada" || on === "charla"} c={s.cor ? s.cor.asks + s.cor.reqs : 0} go={() => nav.open({ k: "cordada" })} hot={lead && h!.btn === "cordada"} />
-        <Item n="mas" t="Más" on={on === "mas" || on === "libro"} c={s.unread + daily + newPages()} go={() => nav.open({ k: "mas" })} hot={lead && h!.btn === "marea"} />
+        <Item n="mas" t="Más" on={on === "mas" || on === "libro"} c={s.unread + daily + newPages() + (canSpin() ? 1 : 0)} go={() => nav.open({ k: "mas" })} hot={lead && h!.btn === "marea"} />
       </nav>
     </div>
   );
@@ -177,6 +180,7 @@ export function Talk({ h }: { h: Hint }) {
         <p>{h.q.say}</p>
         <div class="regalo">
           <Costs c={h.q.gift} />
+          {h.q.it ? <Things it={h.q.it} /> : null}
         </div>
         <div class="botones">
           <button type="button" class="btn claro chico" onClick={() => ((nav.talk = false), nav.poke())}>Luego</button>
@@ -253,6 +257,21 @@ export function Signs({ h }: { h: Hint | null }) {
   );
 }
 
+/** En la ciudad, el timón y los cofres solo se asoman cuando hay algo que girar o que abrir. */
+export function CitySide() {
+  const c = app.city();
+  const keys = c.it.llave ?? 0;
+  const spin = canSpin();
+  if (!wheelOpen(c) || (!spin && !keys)) return null;
+  return (
+    <div class="lado">
+      <button type="button" class="redondo" aria-label={spin ? "Girar el timón" : `Abrir cofres: tienes ${keys === 1 ? "una llave" : `${full(keys)} llaves`}`} onClick={() => nav.open({ k: "timon", tab: spin ? 0 : 1 })}>
+        <Icon n={spin ? "timon" : "cofre"} s={27} />
+        <span class="aviso oro num">{spin ? "!" : keys}</span>
+      </button>
+    </div>
+  );
+}
 export function MapSide() {
   const s = app.s!;
   const [q, r] = map.center();

@@ -2,11 +2,11 @@
 import type { BattleCfg, Order } from "../../core/battle.ts";
 import { sitesIn, inReach, reachOf, LIT_REACH, siteAt, type Site } from "../../core/world.ts";
 import { dist, key } from "../../core/hex.ts";
-import { buildBefore } from "../../core/city.ts";
+import { buildBefore, buildBlock } from "../../core/city.ts";
 import { QUESTS, questDone, type Quest } from "../../core/quests.ts";
 import type { Report, Ticket } from "../../core/net.ts";
-import { TROOPS } from "../../core/data.ts";
-import type { BuildingId, City, Cost, KnowId, TroopId, UnitId } from "../../core/types.ts";
+import { BUILDING_IDS, buildCost, canPay, TROOPS } from "../../core/data.ts";
+import type { BuildingId, City, Cost, Items, KnowId, TroopId, UnitId } from "../../core/types.ts";
 import { app, saved } from "../app.ts";
 import { snd } from "../audio/sound.ts";
 import { BattleScene, type Place } from "../render/battle.ts";
@@ -20,6 +20,7 @@ export type Panel =
   | { k: "marcha"; q: number; r: number }
   | { k: "informes"; id?: string }
   | { k: "cordada"; tab?: number }
+  | { k: "timon"; tab?: number }
   | { k: "libro"; tab?: number; u?: UnitId }
   | { k: "reglas" }
   | { k: "buscar"; seek?: "camp" | "fogaril" | "ruina" | "senorio" }
@@ -66,7 +67,7 @@ class Nav {
   talk = false;
   /** Despertó o cambió de etapa: se celebra a pantalla completa. */
   party: number | null = null;
-  gains: { id: number; bag: Cost } | null = null;
+  gains: { id: number; bag: Cost; it: Items } | null = null;
   private gid = 0;
   private subs = new Set<() => void>();
 
@@ -141,9 +142,9 @@ class Nav {
     map.put(c);
     this.site(c.q, c.r);
   }
-  prize(bag: Cost): void {
+  prize(bag: Cost, it: Items = {}): void {
     const id = ++this.gid;
-    this.gains = { id, bag };
+    this.gains = { id, bag, it };
     this.poke();
     setTimeout(() => {
       if (this.gains?.id !== id) return;
@@ -269,6 +270,11 @@ export function near(ok: (s: Site) => boolean): Site[] {
 }
 export const isDown = (s: Site): boolean => (map.sites.get(key(s.q, s.r))?.down ?? 0) > app.now();
 
+/** El edificio que más conviene subir: el más atrasado que se pueda pagar. */
+export function nextBuild(c: City): BuildingId | undefined {
+  const ok = (b: BuildingId): number => Number(canPay(c.bag, buildCost(b, c.b[b] + 1)));
+  return BUILDING_IDS.filter((b) => !buildBlock(c, b)).sort((a, b) => ok(b) - ok(a) || c.b[a] - c.b[b])[0];
+}
 function pathTo(c: City, b: BuildingId): BuildingId[] {
   const l: BuildingId[] = [];
   for (let x = buildBefore(c, b); x && !l.includes(x); x = buildBefore(c, x)) l.push(x);
@@ -304,6 +310,19 @@ function find(c: City, q: Quest): Omit<Hint, "q" | "n" | "done"> {
       return { scene: "", btn: "cordada", panel: { k: "cordada" } };
     case "nacar":
       return { scene: "map", btn: "atacar", cell: [0, 0], panel: { k: "nacar" } };
+    case "timon":
+      return { scene: "", btn: "timon", panel: { k: "timon", tab: 0 } };
+    case "cofre":
+      return { scene: "", btn: "cofre", panel: { k: "timon", tab: 1 } };
+    case "vela": {
+      // junto a lo que esté en marcha; si no hay nada, primero hay que poner algo a trabajar
+      const j = [...c.builds].sort((x, y) => y.t1 - x.t1)[0];
+      if (j) return { scene: "city", b: j.b, btn: "vela", panel: { k: "edificio", b: j.b, tab: 1 } };
+      if (c.study) return { scene: "city", b: "academia", btn: "vela", panel: { k: "edificio", b: "academia", tab: 0 } };
+      if (c.train.length) return { scene: "city", b: "cuartel", btn: "vela", panel: { k: "edificio", b: "cuartel", tab: 0 } };
+      const b = nextBuild(c);
+      return { scene: "city", btn: "construir", note: "Pon algo en obra y enciende la vela a su lado.", ...(b ? { b, panel: { k: "edificio", b, tab: 1 } as Panel } : {}) };
+    }
     case "scout": {
       const v = [...map.cities.values()].filter((y) => y.uid !== s.me.uid).sort((a, b) => dist(s.me.q, s.me.r, a.q, a.r) - dist(s.me.q, s.me.r, b.q, b.r))[0];
       return { scene: "map", btn: "halcon", ...(v ? { cell: [v.q, v.r] as [number, number], panel: { k: "sitio", q: v.q, r: v.r } as Panel } : { note: "Toca cualquier ciudad vecina en el mapa." }) };

@@ -1,9 +1,11 @@
 /** Las reglas del mundo compartido: marchas, guerras, fogariles, Cordadas y Nácar. Todo pasa dentro de una transacción. */
 import { Battle, type BattleCfg, type Order, type Side } from "../core/battle.ts";
-import { advance, capOf, gainXp, know, litFull, newCity, power, restMs, roomMax, saveOf, sound, store, takeLosses, vaultOf, workSecs } from "../core/city.ts";
+import { advance, award, capOf, gainXp, give, know, litFull, newCity, power, prizeOf, restMs, roomMax, saveOf, sound, spend, store, takeLosses, upgrade, vaultOf, workSecs } from "../core/city.ts";
 import { addArmy, armyCount, armyLoad, armyRoom, BUILDING_IDS, BUILDINGS, canPay, gain, HOUR, isTroop, KNOW, marchMax, MIN, pay, RES, stageOf, STAGES, TROOP_IDS, TROOPS, UNITS, whole } from "../core/data.ts";
 import { dist, key } from "../core/hex.ts";
 import type { Ask, BossView, CityView, CorRow, CorView, Incoming, MapView, March, MarchKind, Member, Msg, Post, RankRow, Report, SiteView, State, Ticket } from "../core/net.ts";
+import { BOON_IDS, bossItems, CHEST, CHEST_AT_ONCE, CHEST_DRAWS, draw, has, haste, live, tideItems, WHEEL, type Prize } from "../core/premios.ts";
+import { dayOf } from "../core/quests.ts";
 import { hash } from "../core/rng.ts";
 import { fail, GameError, type Army, type BuildingId, type City, type Cost, type FormId, type KnowId, type LineId, type TroopId, type UnitId } from "../core/types.ts";
 import { BOSS_SPARE, BOSS_TRIES, bossCfg, bossGift, canFly, carry, dragonSnap, garrisonCfg, gateCfg, loadOf, mySide, pvpCfg, respawn, ruinGift, siteCfg, siteLoot, siteXp, TIDE_REST, tideCfg, tideGift, tideXp } from "../core/war.ts";
@@ -69,10 +71,12 @@ export interface CityDoc {
   off?: number;
   /** Las últimas tandas de órdenes ya atendidas: si la respuesta se perdió y el teléfono insiste, no se repiten. */
   did?: string[];
+  /** Lo que salió la última vez que abrió cofres, por si se perdió la respuesta. */
+  box?: { id: string; got: Prize[] };
 }
 /** Lo que se anota cuando alguien empieza a dirigir su batalla: a qué hora y desde qué pantalla. */
 interface Begun { begun?: number; go?: string }
-export interface MarchDoc extends March, Begun { side?: Side; cfg?: BattleCfg; rm: number; stay?: boolean; /** Lo que duró la ida. */ way?: number; /** En qué vuelta de Nácar llegó. */ turn?: number }
+export interface MarchDoc extends March, Begun { side?: Side; cfg?: BattleCfg; rm: number; stay?: boolean; /** Lo que duró la ida. */ way?: number; /** En qué vuelta de Nácar llegó. */ turn?: number; /** Va contra la ciudad de otra persona, no contra una automática. */ war?: boolean }
 export interface SiteDoc { q: number; r: number; down: number; busy: number; own: string; ownName: string; ownTag: string; ownCid: string; calm: number }
 export interface PostDoc { uid: string; who: string; at: [number, number]; name: string; army: Army; side: Side; host: string }
 export interface TicketDoc extends Begun { id: string; uid: string; k: "puerta" | "marea"; cfg: BattleCfg; army: Army; n: number; dragon: boolean; until: number }
@@ -109,6 +113,8 @@ const rid = (): string => {
   return [...a].map((x) => x.toString(36).padStart(2, "0")).join("").slice(0, 18);
 };
 export const newId = rid;
+/** Un número al azar de 0 a 1 que nadie puede adivinar desde fuera. */
+export const chance = (): number => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32;
 const plus = (a: Army, b: Army, f = 1): Army => addArmy({ ...a }, b, f);
 const regionOf = (q: number, r: number): string => `${Math.round(q / GAP)},${Math.round(r / GAP)}`;
 /** Un fogaril tuyo o de tu Cordada. */
@@ -142,6 +148,8 @@ export class Game {
   t: Tx;
   W: World;
   now: number;
+  /** De dónde sale la suerte. Las pruebas ponen la suya. */
+  luck: () => number = chance;
   private cities = new Map<string, CityDoc>();
   private dirty = new Set<string>();
   private worldDirty = false;
@@ -195,6 +203,7 @@ export class Game {
   }
   private keep(d: CityDoc): CityDoc {
     this.cities.set(d.uid, d);
+    if (upgrade(d.c)) this.dirty.add(d.uid);
     if (d.bot !== undefined && this.grow(d)) this.dirty.add(d.uid);
     return d;
   }
@@ -534,7 +543,7 @@ export class Game {
 
     let spd = armyCount(army) ? 99 : 9;
     for (const u in army) spd = Math.min(spd, UNITS[u as UnitId].spd);
-    const secs = kind === "nacar" ? BOSS_MARCH : marchSecs(far, spd, kind === "ciudad", know(c, "marcha") * KNOW.marcha.per);
+    const secs = (kind === "nacar" ? BOSS_MARCH : marchSecs(far, spd, kind === "ciudad", know(c, "marcha") * KNOW.marcha.per)) * haste(c, !!T);
     const side = mySide(c, army, base.form, dragon);
     addArmy(c.troops, army, -1);
     const rm = armyRoom(army);
@@ -542,6 +551,10 @@ export class Game {
     if (dragon) c.dragon.out = true;
     const m: MarchDoc = { ...base, kind, st: "go", name, l, t1: now + secs * 1000, army, dragon, direct: !!o.direct && dragon && kind !== "ciudad" && kind !== "puesto" && kind !== "ruina", side, rm };
     if (stay) m.stay = true;
+    if (kind === "ciudad" && T!.bot === undefined) {
+      m.war = true;
+      c.war = Math.max(c.war, m.t1);
+    }
     await this.saveMarch(m);
     this.mark(d);
     return m;
@@ -558,6 +571,10 @@ export class Game {
       m.t0 = this.now;
       m.t1 = this.now + Math.max(1000, gone);
       await this.saveMarch(m);
+      if (!m.war) return;
+      // si ya no va a atacar a nadie más, puede volver a pedir tregua
+      d.c.war = (await this.marches(d.uid)).reduce((t, x) => (x.id !== id && x.war && x.st === "go" ? Math.max(t, x.t1) : t), 0);
+      this.mark(d);
       return;
     }
     const p = await this.t.get<PostDoc>("pst", id);
@@ -976,7 +993,7 @@ export class Game {
     d.c.c.scout++;
     await this.report(d.uid, {
       k: "halcon", title: T.name, at: m.to, text: good ? "" : "Su Atalaya vio venir al halcón y solo alcanzó a mirar los almacenes.",
-      spy: { bag: Object.fromEntries(RES.map((r) => [r, Math.floor(T.c.bag[r])])), safe: vaultOf(T.c), troops: good ? troops : null, b: good ? { fortaleza: T.c.b.fortaleza, muralla: T.c.b.muralla, enfermeria: T.c.b.enfermeria, atalaya: T.c.b.atalaya } : null, dragon: T.c.dragon.born && good ? { lvl: T.c.dragon.lvl, line: T.c.dragon.line, home: canFly(T.c) && !T.c.hide } : null },
+      spy: { bag: Object.fromEntries(RES.map((r) => [r, Math.floor(T.c.bag[r])])), safe: vaultOf(T.c), troops: good ? troops : null, b: good ? { fortaleza: T.c.b.fortaleza, muralla: T.c.b.muralla, enfermeria: T.c.b.enfermeria, atalaya: T.c.b.atalaya } : null, dragon: T.c.dragon.born && good ? { lvl: T.c.dragon.lvl, line: T.c.dragon.line, home: canFly(T.c) && !T.c.hide } : null, ...(good ? { boon: BOON_IDS.filter((b) => live(T.c, b)) } : {}) },
     });
     await this.report(T.uid, { k: "nota", title: "Un halcón sobrevoló tu ciudad", text: guard >= eye - 1 ? `Lo mandó ${d.name}.` : "No alcanzaron a ver de quién era.", at: [d.q, d.r] });
     this.mark(d);
@@ -1091,6 +1108,9 @@ export class Game {
         c.tide.best = Math.max(c.tide.best, T.n);
         c.c.tide++;
         rep.loot = store(c, tideGift(T.n));
+        const it = tideItems(T.n);
+        give(c, it);
+        if (it.llave) rep.it = it;
       }
     }
     rep.of = { id: T.id, win };
@@ -1108,6 +1128,40 @@ export class Game {
     const had = (await this.t.find<Report>("rep", { w: this.W.id, a: d.uid, desc: true, limit: 20 })).find((x) => x.d.of?.id === id);
     if (!had) fail("Esa batalla ya terminó.");
     return { win: had!.d.of!.win, report: had!.d };
+  }
+
+  /* ---------------------------------------------------------- el timón y los cofres */
+
+  /** La vuelta del día. El sorteo es aquí: el navegador solo hace girar el timón hasta donde se le dice. Pedirla otra vez no da nada más. */
+  spin(d: CityDoc): { i: number; got: Prize; again: boolean } {
+    const c = d.c;
+    advance(c, this.now);
+    const day = dayOf(this.now);
+    if (c.spin.d === day && c.spin.got) return { i: c.spin.i, got: c.spin.got, again: true };
+    const i = draw(WHEEL, this.luck());
+    const got = prizeOf(c, WHEEL[i]!, this.luck());
+    award(c, got);
+    c.spin = { d: day, i, got };
+    c.c.spin++;
+    this.mark(d);
+    return { i, got, again: false };
+  }
+  /** Abre `n` cofres, con una llave cada uno. `id` es de quien los pide: si se perdió la respuesta y vuelve a pedir, ve lo mismo sin gastar otra llave. */
+  chest(d: CityDoc, id: string, n: number): Prize[] {
+    if (id && d.box?.id === id) return d.box.got;
+    const c = d.c;
+    advance(c, this.now);
+    const k = whole(n);
+    if (!(k >= 1 && k <= CHEST_AT_ONCE)) fail(`Se abren hasta ${CHEST_AT_ONCE} a la vez.`);
+    if (has(c, "llave") < k) fail(has(c, "llave") ? "No te alcanzan las llaves." : "Necesitas una llave.");
+    const got: Prize[] = [];
+    for (let i = 0; i < k * CHEST_DRAWS; i++) got.push(prizeOf(c, CHEST[draw(CHEST, this.luck())]!, this.luck()));
+    spend(c, "llave", k);
+    for (const p of got) award(c, p);
+    c.c.chest += k;
+    d.box = { id, got };
+    this.mark(d);
+    return got;
   }
 
   /* --------------------------------------------------------------------- Nácar */
@@ -1145,9 +1199,11 @@ export class Game {
     if (!P) return;
     const part = dmg / P.max;
     const g = bossGift(d.c, part, P.won);
+    const it = bossItems(P.won);
     gain(d.c.bag, g.bag);
+    give(d.c, it);
     d.c.dragon.pearls += g.pearls;
-    await this.report(d.uid, { k: "nacar", title: P.won ? "Nácar se hundió" : "Nácar volvió al fondo", text: P.won ? `Tu gente hizo ${Math.max(0.1, part * 100).toFixed(1)}% del trabajo. ${g.pearls === 1 ? "Una perla" : `${g.pearls} perlas`} para ${d.c.dragon.name}.` : "Se fue antes de caer, pero la hicieron retroceder.", loot: g.bag, dmg });
+    await this.report(d.uid, { k: "nacar", title: P.won ? "Nácar se hundió" : "Nácar volvió al fondo", text: P.won ? `Tu gente hizo ${Math.max(0.1, part * 100).toFixed(1)}% del trabajo. ${g.pearls === 1 ? "Una perla" : `${g.pearls} perlas`} para ${d.c.dragon.name}.` : "Se fue antes de caer, pero la hicieron retroceder.", loot: g.bag, it, dmg });
   }
   bossView(d: CityDoc): BossView {
     const B = this.W.boss;

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Battle } from "../src/core/battle.ts";
 import { BUILDING_IDS, HOUR, KNOW_IDS, LINES, MIN, TROOP_IDS } from "../src/core/data.ts";
 import type { Ticket } from "../src/core/net.ts";
+import { BOON_IDS, ITEM_IDS, VELA_IDS } from "../src/core/premios.ts";
 import type { CityCmd } from "../src/core/types.ts";
 import { handle } from "../src/server/api.ts";
 import type { CityDoc, MarchDoc, TicketDoc, World } from "../src/server/game.ts";
@@ -19,10 +20,11 @@ describe("órdenes torcidas", () => {
   const NUM = [-1, 0, 0.5, 1e308, -1e308, "5", "0x10", null, {}, [7], true, "NaN"];
   const every: unknown[] = [];
   for (const x of ODD) {
-    every.push({ t: x }, { t: "build", b: x }, { t: "study", id: x }, { t: "line", id: x }, { t: "daily", i: x }, { t: "hatch", name: x }, { t: "dragonName", name: x });
-    for (const n of NUM) every.push({ t: "train", u: x, n }, { t: "dismiss", u: x, n }, { t: "rush", k: "train", u: x, n }, { t: "stop", k: "train", u: x, n, i: n }, { t: "rush", k: x, b: x, id: x, u: x, n }, { t: "stop", k: x, b: x, id: x, u: x, n });
+    every.push({ t: x }, { t: "build", b: x }, { t: "study", id: x }, { t: "line", id: x }, { t: "daily", i: x }, { t: "hatch", name: x }, { t: "dragonName", name: x }, { t: "use", id: x });
+    for (const n of NUM) every.push({ t: "train", u: x, n }, { t: "dismiss", u: x, n }, { t: "rush", k: "train", u: x, n }, { t: "stop", k: "train", u: x, n, i: n }, { t: "rush", k: x, b: x, id: x, u: x, n }, { t: "stop", k: x, b: x, id: x, u: x, n }, { t: "burn", v: x, x: n, k: "build", b: "granja" }, { t: "burn", v: "v5", x: n, k: x, b: x, id: x, u: x, n });
   }
   for (const n of NUM) for (const u of ["arquero", "recluta"]) every.push({ t: "train", u, n }, { t: "dismiss", u, n }, { t: "daily", i: n });
+  for (const n of NUM) for (const v of VELA_IDS) every.push({ t: "burn", v, x: n, k: "build", b: "granja" }, { t: "burn", v, x: n, k: "train", u: "arquero", n });
 
   it("ninguna crea algo de la nada ni hace tronar al servidor", async () => {
     const p = await new Player().join();
@@ -31,7 +33,7 @@ describe("órdenes torcidas", () => {
     for (const c of l) {
       mesa.now += 5000;
       await patch<CityDoc>("cty", p.s.me.uid, ({ c: x }) => {
-        Object.assign(x, { bag: { com: 9000, mad: 9000, pie: 9000, hie: 9000, asc: 900 }, troops: { arquero: 50, recluta: 20 }, hurt: { arquero: 5 }, builds: [], train: [], study: null, heal: null, know: {} });
+        Object.assign(x, { bag: { com: 9000, mad: 9000, pie: 9000, hie: 9000, asc: 900 }, troops: { arquero: 50, recluta: 20 }, hurt: { arquero: 5 }, it: { v5: 2, llave: 1, filo: 1 }, boon: {}, builds: [{ b: "granja", l: 7, t0: mesa.now, t1: mesa.now + 9 * HOUR }], train: [], study: null, heal: null, know: {} });
         for (const b of BUILDING_IDS) x.b[b] = 6;
         Object.assign(x.dragon, { born: true, lvl: 6, line: null, name: "Ascua" });
       });
@@ -46,6 +48,9 @@ describe("órdenes torcidas", () => {
       if (Object.keys(x.b).length !== BUILDING_IDS.length || Object.values(x.b).some((v) => !Number.isInteger(v))) no("edificios");
       if (x.builds.some((j) => !BUILDING_IDS.includes(j.b) || !(j.t1 > j.t0) || !Number.isInteger(j.l))) no("obra");
       if (x.train.some((j) => !TROOP_IDS.includes(j.u) || !(j.per > 0) || !(j.n > 0) || !Number.isInteger(j.n))) no("tanda");
+      if (Object.entries(x.it).some(([k, n]) => !ITEM_IDS.includes(k as never) || !Number.isInteger(n) || !(n! > 0 && n! <= 2)) || Object.keys(x.it).length > 3) no("lo guardado");
+      if (Object.keys(x.boon).some((k) => !BOON_IDS.includes(k as never))) no("mejoras");
+      if (x.builds.some((j) => j.b === "granja" && j.t1 < mesa.now + 8 * HOUR)) no("la obra acabó antes de tiempo");
       if (x.study && (!KNOW_IDS.includes(x.study.id) || !(x.study.t1 > x.study.t0))) no("estudio");
     }
     expect(bad).toEqual([]);
@@ -66,6 +71,7 @@ describe("órdenes torcidas", () => {
       for (const u of ["arquero", "constructor", "__proto__"]) await go("send", { ...camp, army: JSON.parse(`{"${u}":${JSON.stringify(x)}}`) });
       for (const op of ["recall", "go", "fight", "replay", "corJoin", "corLeave", "corHelp", "cor", "flag"]) await go(op, { id: x, i: x, orders: x, on: x });
       for (const op of ["map", "spied", "quench"]) await go(op, { q: x, r: x, d: x });
+      for (const op of ["spin", "chest"]) await go(op, { i: x, n: x });
       for (const op of ["home", "seek", "say", "mute", "corNew", "corEdit", "corAnswer", "corRole", "corAsk", "name", "chat"]) await go(op, { w: x, name: x, text: x, uid: x, on: x, tag: x, desc: x, open: x, b: x, ch: x, role: x, yes: x, form: x });
       await go("cmd", { l: x, i: x });
       await go(String(x), {});
@@ -342,6 +348,7 @@ describe("a lo loco", () => {
         Object.assign(c, { quest: 9, shield: 0, troops: { arquero: 900, alabardero: 300, caballero: 80, porteador: 60 }, bag: { com: 9e5, mad: 9e5, pie: 9e5, hie: 9e5, asc: 900 } });
         c.c.gate = 1;
         c.dragon.lvl = 7;
+        c.it = { llave: 30, tregua: 4, filo: 3 };
       });
     }
     const errs: string[] = [];
@@ -353,8 +360,9 @@ describe("a lo loco", () => {
       const cmd: CityCmd[] = [
         { t: "build", b: any(BUILDING_IDS) }, { t: "train", u: any(TROOP_IDS), n: Math.floor(rnd() * 90) }, { t: "study", id: any(KNOW_IDS) }, { t: "heal" }, { t: "feed" }, { t: "quest" }, { t: "daily", i: Math.floor(rnd() * 3) },
         { t: "dismiss", u: any(TROOP_IDS), n: Math.floor(rnd() * 20) }, { t: "hide", on: rnd() < 0.3 }, { t: "line", id: any(["brasa", "basalto", "tormenta"] as const) },
-        ...(c.builds[0] ? [{ t: "rush", k: "build", b: c.builds[0].b } as const, { t: "stop", k: "build", b: c.builds[0].b } as const] : []),
-        ...(c.train[0] ? [{ t: "rush", k: "train", u: c.train[0].u, n: c.train[0].n } as const, { t: "stop", k: "train", i: 0, u: c.train[0].u, n: c.train[0].n } as const] : []),
+        { t: "use", id: any([...BOON_IDS, "tregua"] as const) },
+        ...(c.builds[0] ? [{ t: "burn", v: any(VELA_IDS), x: 1 + Math.floor(rnd() * 3), k: "build", b: c.builds[0].b } as const, { t: "rush", k: "build", b: c.builds[0].b } as const, { t: "stop", k: "build", b: c.builds[0].b } as const] : []),
+        ...(c.train[0] ? [{ t: "burn", v: any(VELA_IDS), x: 1, k: "train", u: c.train[0].u, n: c.train[0].n } as const, { t: "rush", k: "train", u: c.train[0].u, n: c.train[0].n } as const, { t: "stop", k: "train", i: 0, u: c.train[0].u, n: c.train[0].n } as const] : []),
       ];
       const army = { arquero: Math.floor(rnd() * 400), alabardero: Math.floor(rnd() * 120), porteador: Math.floor(rnd() * 20) };
       const [op, b] = any<[string, object]>([
@@ -368,6 +376,7 @@ describe("a lo loco", () => {
         ["go", { id: p.s.ticket?.id ?? "x", i: any(["a", "b"]) }], ["fight", { id: p.s.ticket?.id ?? "x", ...(rnd() < 0.5 && p.s.ticket ? { orders: play(p.s.ticket) } : {}) }],
         ["quench", { q: c.lit[0]?.q ?? 1, r: c.lit[0]?.r ?? 1 }],
         ["corNew", { name: `Cuerda ${i}`, tag: `T${i}` }], ["corJoin", { id: o.s.cor?.id ?? "x" }], ["corLeave", {}], ["corEdit", { desc: "a", open: true }], ["corHelp", {}], ["corAsk", { b: c.builds[0]?.b }], ["corRole", { uid: o.s.me.uid, role: any([0, 1, 2]) }],
+        ["spin", {}], ["chest", { i: any([`c${i}`, "igual"]), n: any([1, 1, 3]) }],
         ["name", { name: `Gente ${i}` }], ["say", { ch: any(["w", "c"]), text: `hola ${i}` }], ["reports", {}], ["rank", {}], ["map", { q: p.s.me.q, r: p.s.me.r, d: 9 }],
       ]);
       const r = await p.do(op, b);

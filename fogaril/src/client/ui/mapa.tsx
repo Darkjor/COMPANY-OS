@@ -7,7 +7,8 @@ import { armyCount, COIN_NAME, isTroop, marchMax, TROOP_IDS, TROOPS } from "../.
 import { dist, key } from "../../core/hex.ts";
 import type { MarchKind, Report } from "../../core/net.ts";
 import type { Army, City, FormId, TroopId, UnitId } from "../../core/types.ts";
-import { bossCfg, BOSS_SPARE, canFly, garrisonCfg, guard, loadOf, mySide, pvpCfg, ruinGift, siteCfg, siteLoot, siteXp } from "../../core/war.ts";
+import { BOONS, haste, live } from "../../core/premios.ts";
+import { bossCfg, BOSS_SPARE, canFly, garrisonCfg, guard, home as atHome, loadOf, mySide, pvpCfg, ruinGift, siteCfg, siteLoot, siteXp } from "../../core/war.ts";
 import { BOSS_MARCH, inReach, marchSecs, reachOf, scoutSecs, siteAt, type Site } from "../../core/world.ts";
 import { NO_MODS } from "../../core/battle.ts";
 import { bagSum } from "../../core/data.ts";
@@ -139,6 +140,7 @@ function cityOf(y: NonNullable<Report["spy"]>): City {
   Object.assign(c.b, y.b ?? {});
   c.troops = Object.fromEntries(Object.entries(y.troops ?? {}).filter(([u]) => isTroop(u as UnitId))) as City["troops"];
   if (y.dragon) Object.assign(c.dragon, { born: true, lvl: y.dragon.lvl, line: y.dragon.line, out: !y.dragon.home });
+  for (const b of y.boon ?? []) c.boon[b] = c.t + 1;
   return c;
 }
 /** Quién espera del otro lado y qué tropas sirven más contra todos ellos juntos. */
@@ -224,9 +226,10 @@ export function Marcha({ q, r, h }: { q: number; r: number; h: Hint | null }) {
   const f: Forecast | null = useMemo(() => {
     const cfg = fighters ? cfgOf(army, dragon) : null;
     return cfg ? forecast(cfg) : null;
-  }, [JSON.stringify(army), dragon, form, spy]);
+  }, [JSON.stringify(army), dragon, form, spy, live(c, "filo")]);
   const far = dist(s.me.q, s.me.r, q, r);
-  const secs = kind === "nacar" ? BOSS_MARCH : marchSecs(far, speed(army), kind === "ciudad", bonus(c, "marcha"));
+  const fast = haste(c, !!it?.c);
+  const secs = (kind === "nacar" ? BOSS_MARCH : marchSecs(far, speed(army), kind === "ciudad", bonus(c, "marcha"))) * fast;
   const load = loadOf(c, army, dragon);
   const canLead = dragon && (pve || kind === "nacar" || kind === "fogaril");
   const out = s.marches.filter((m) => m.kind !== "halcon").length;
@@ -284,7 +287,9 @@ export function Marcha({ q, r, h }: { q: number; r: number; h: Hint | null }) {
       </div>
       {stay || kind === "ruina" ? null : <div class="bloque pila"><Forms v={form} set={setForm} /></div>}
       {canLead ? <div class="bloque carta"><Switch on={direct} set={setDirect}>Dirigir la batalla<small class="linea">Al llegar te esperan diez minutos para que tú digas dónde soplar.</small></Switch></div> : null}
-      <div class="bloque">
+      <div class="bloque pila">
+        {kind === "ciudad" ? <Tell n="muro">Pelean en su casa: su tropa y su dragona aguantan al menos {pct(atHome(0).hp - 1)} más y pegan {pct(atHome(0).atk - 1)} más, y la Muralla suma. Con la misma gente que ellos no se gana.</Tell> : null}
+        {fast < 1 ? <Tell n="viento" c="verde">Viento a favor: tardan {pct(BOONS.viento.per)} menos en ir y en volver.</Tell> : null}
         <Rows l={[["Camino", span(secs * 1000)], loot && ["Botín", full(bagSum(loot))], !!loot && ["Pueden cargar", <span class={load < bagSum(loot) ? "malo" : ""}>{full(load)}</span>]]} />
         {loot && load < bagSum(loot) && fighters ? <p class="nota chica">Se queda parte del botín. Lleva porteadores.</p> : null}
       </div>

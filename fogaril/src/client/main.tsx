@@ -8,8 +8,8 @@ import { roomy, stage } from "./stage.ts";
 import { Ajustes, Bolsa, Encargos, Marea, Mas, Puerta, solo } from "./ui/casa.tsx";
 import { Edificio } from "./ui/edificio.tsx";
 import "./ui/estilo.css";
-import { Bottom, MapSide, Signs, Talk, Top } from "./ui/hud.tsx";
-import { Costs, dur, full } from "./ui/kit.tsx";
+import { Bottom, CitySide, MapSide, Signs, Talk, Top } from "./ui/hud.tsx";
+import { Costs, dur, full, Things } from "./ui/kit.tsx";
 import { Libro } from "./ui/libro.tsx";
 import { Buscar, Ejercito, Marcha, Nacar, Sitio } from "./ui/mapa.tsx";
 import { city, hint, kept, leads, map, nav, type Hint } from "./ui/nav.ts";
@@ -18,6 +18,8 @@ import { Pelea } from "./ui/pelea.tsx";
 import { Fiesta, Logo, Portada } from "./ui/portada.tsx";
 import { Reglas } from "./ui/reglas.tsx";
 import { Charla, Cordada, Informes, Invita, Rango } from "./ui/social.tsx";
+import { Timon } from "./ui/timon.tsx";
+import type { Cost, Items } from "../core/types.ts";
 
 function Panels({ h }: { h: Hint | null }) {
   const p = nav.panel;
@@ -38,6 +40,7 @@ function Panels({ h }: { h: Hint | null }) {
     case "reglas": return <Reglas />;
     case "marea": return <Marea />;
     case "nacar": return <Nacar />;
+    case "timon": return <Timon tab={p.tab} />;
     case "mas": return <Mas />;
     case "buscar": return <Buscar seek={p.seek} />;
     case "libro": return <Libro key={p.u ?? "libro"} tab={p.tab} u={p.u} />;
@@ -64,6 +67,9 @@ city.onTap = (b) => (b ? nav.visit(b) : nav.close());
 map.onTap = (q, r) => (Number.isNaN(q) ? nav.close() : nav.site(q, r));
 map.onMarch = () => nav.open({ k: "ejercito" });
 app.onEvents = (l) => {
+  // lo que se gana de una sola vez se enseña junto
+  let bag: Cost = {};
+  let it: Items = {};
   for (const e of l) {
     if (e.k === "built") {
       city.spark(e.b);
@@ -76,7 +82,8 @@ app.onEvents = (l) => {
       snd.play("listo");
       app.toast(`${KNOW[e.id].name} nivel ${e.l}.`);
     } else if (e.k === "healed") app.toast(`${full(e.n)} salieron de la Enfermería.`);
-    else if (e.k === "got") nav.prize(e.bag);
+    else if (e.k === "got") bag = { ...bag, ...e.bag };
+    else if (e.k === "items") it = { ...it, ...e.it };
     else {
       const st = stageOf(e.l);
       if (st !== wasStage) {
@@ -89,6 +96,7 @@ app.onEvents = (l) => {
       }
     }
   }
+  if (Object.keys(bag).length || Object.keys(it).length) nav.prize(bag, it);
 };
 app.onNews = (n) => {
   if (nav.fight) return;
@@ -123,7 +131,7 @@ function Game() {
   const mine = half && !!kept(T!.id);
   return (
     <div class={open ? "con-hoja" : ""}>
-      {nav.scene === "city" ? <Signs h={h} /> : <MapSide />}
+      {nav.scene === "city" ? <><Signs h={h} /><CitySide /></> : <MapSide />}
       <Top h={h} />
       <Bottom h={h} />
       {T && !open ? (
@@ -136,7 +144,7 @@ function Game() {
         </div>
       ) : nav.talk && h && !h.done && !open && nav.party === null ? <Talk h={h} /> : null}
       <Panels h={h} />
-      {nav.gains ? <div key={nav.gains.id} class="gana"><Costs c={nav.gains.bag} /></div> : null}
+      {nav.gains ? <div key={nav.gains.id} class="gana">{Object.keys(nav.gains.bag).length ? <Costs c={nav.gains.bag} /> : null}{Object.keys(nav.gains.it).length ? <Things it={nav.gains.it} s={34} /> : null}</div> : null}
       <Fiesta />
       {app.down ? <div class="red" role="status">Sin conexión. Reintentando…</div> : app.old ? <button type="button" class="red nueva" onClick={() => app.reload()}>Salió una versión nueva. Toca para cargarla.</button> : null}
       {stage.lost ? <button type="button" class="red" onClick={() => location.reload()}>El teléfono pausó la imagen. Toca para volver.</button> : null}

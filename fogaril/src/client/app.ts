@@ -1,12 +1,13 @@
 /** Estado del juego en el navegador: habla con el servidor, adelanta lo que se puede y se corrige con la respuesta. */
 import type { Order } from "../core/battle.ts";
 import { advance, applyCity } from "../core/city.ts";
+import type { Prize } from "../core/premios.ts";
 import type { CityView, CorRow, CorView, MapView, Msg, RankRow, Report, State, Ticket } from "../core/net.ts";
 import { GameError, type BuildingId, type City, type CityCmd, type CityEvent, type KnowId } from "../core/types.ts";
 
 type Reply = {
   err?: string; auth?: boolean; state?: State; k?: string; ev?: CityEvent[]; map?: MapView; ticket?: Ticket; report?: Report; win?: boolean; reports?: Report[];
-  chat?: Msg[]; rank?: RankRow[]; cors?: CorRow[]; cor?: CorView | null; msg?: string; helped?: number; code?: string; bye?: boolean; march?: string; cfg?: Ticket["cfg"]; orders?: Order[]; city?: CityView; v?: string;
+  chat?: Msg[]; rank?: RankRow[]; cors?: CorRow[]; cor?: CorView | null; msg?: string; helped?: number; code?: string; bye?: boolean; march?: string; cfg?: Ticket["cfg"]; orders?: Order[]; city?: CityView; spin?: { i: number; got: Prize; again: boolean }; got?: Prize[]; v?: string;
 };
 type Send = (b: Record<string, unknown>) => Promise<Reply>;
 
@@ -270,7 +271,7 @@ class App {
       this.known = { uid: s.me.uid, b: { ...c.b }, know: { ...c.know }, lvl, news: s.news?.id ?? "" };
       return;
     }
-    const ev: CityEvent[] = more.filter((e) => e.k === "trained" || e.k === "healed" || e.k === "got");
+    const ev: CityEvent[] = more.filter((e) => e.k === "trained" || e.k === "healed" || e.k === "got" || e.k === "items");
     for (const k in c.b) {
       const b = k as BuildingId;
       if (c.b[b] <= w.b[b]) continue;

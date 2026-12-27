@@ -11,9 +11,11 @@ import { app } from "../app.ts";
 import { snd } from "../audio/sound.ts";
 import { stage } from "../stage.ts";
 import { Icon, type IconName } from "./icons.tsx";
-import { Bar, CoinPic, Costs, dur, full, pct, Rows, Sheet, Sure, Switch, Tell } from "./kit.tsx";
+import { Bar, CoinPic, Costs, dur, full, ItemPic, pct, Rows, Sheet, Sure, Switch, Tell, Things } from "./kit.tsx";
 import { newPages, Rivals } from "./libro.tsx";
 import { follow, hint, leads, nav, type Panel } from "./nav.ts";
+import { canSpin, wheelOpen } from "./timon.tsx";
+import { live, tideItems } from "../../core/premios.ts";
 
 export function Forms({ v, set }: { v: FormId; set: (f: FormId) => void }) {
   return (
@@ -84,7 +86,7 @@ export function Tide() {
   const [want, setWant] = useState(true);
   const [busy, set] = useState(false);
   const dragon = want && fly;
-  const f = useMemo(() => (c.b.fortaleza >= 4 ? forecast(tideCfg(s.world.seed, c, n, form, dragon)) : null), [JSON.stringify(c.troops), form, dragon, n, c.b.muralla, c.dragon.lvl]);
+  const f = useMemo(() => (c.b.fortaleza >= 4 ? forecast(tideCfg(s.world.seed, c, n, form, dragon)) : null), [JSON.stringify(c.troops), form, dragon, n, c.b.muralla, c.dragon.lvl, live(c, "filo"), live(c, "temple")]);
   if (c.b.fortaleza < 4) return <Tell n="candado">La Marea empieza a subir cuando tu Fortaleza llega al nivel 4.</Tell>;
   const wait = c.tide.next - now;
   const go = (alone: boolean): void => {
@@ -98,6 +100,7 @@ export function Tide() {
         <b>Marea {n}</b>
         <Rivals a={tideFoe(n).total} />
         <div class="fila entre"><Costs c={tideGift(n)} /><span class="nota num exp">+{full(tideXp(n))} exp.</span></div>
+        {tideItems(n).llave ? <Things it={tideItems(n)} /> : null}
       </div>
       <Forms v={form} set={setForm} />
       <Switch on={dragon} set={setWant} off={!fly}>{fly ? `${c.dragon.name} sale a pelear` : `${c.dragon.name} tiene que descansar`}</Switch>
@@ -127,6 +130,7 @@ export function Encargos() {
           <p>{h.q.say}</p>
           <Goal a={questAt(c, h.q.goal)} t={goalText(h.q.goal)} />
           <Costs c={h.q.gift} />
+          {h.q.it ? <Things it={h.q.it} /> : null}
           {h.done ? (
             <button type="button" class="btn oro ancho guia" onClick={() => { if (app.do({ t: "quest" })) { nav.talk = true; snd.play("moneda"); nav.close(); nav.talk = true; nav.poke(); } }}>Cobrar</button>
           ) : (
@@ -153,6 +157,13 @@ export function Encargos() {
             );
           })}
         </div>
+        {wheelOpen(c) ? (
+          <div class="renglon bloque">
+            <ItemPic id="llave" s={34} />
+            <span class="crece"><b>{c.day.ok.every(Boolean) ? "Ya ganaste la llave de hoy" : "Cobra los tres y te llevas una llave"}</b><small class="linea">{c.day.ok.every(Boolean) ? "Mañana hay otros tres encargos." : "Con ella abres un cofre hundido."}</small></span>
+            <b class="num">{c.day.ok.filter(Boolean).length}/3</b>
+          </div>
+        ) : null}
       </div>
       <p class="nota chica bloque">Encargo {Math.min(c.quest + 1, QUESTS.length)} de {QUESTS.length}.</p>
     </Sheet>
@@ -196,6 +207,7 @@ export function Mas() {
     ["fogaril", "Encargos", "Lo que pide Yesca y los tres de hoy", { k: "encargos" }, daily],
     ["libro", "El libro de Yesca", "La historia, las criaturas y quién le gana a quién", { k: "libro" }, newPages()],
     ["informe", "Informes", "Batallas, halcones y avisos", { k: "informes" }, s.unread],
+    ...(wheelOpen(s.city) ? ([["timon", "Timón y cofres", canSpin() ? "Hoy todavía no lo giras" : s.city.it.llave ? `Tienes ${s.city.it.llave === 1 ? "una llave" : `${full(s.city.it.llave)} llaves`}` : "Una vuelta al día y lo que devuelve la Marea", { k: "timon", tab: canSpin() ? 0 : s.city.it.llave ? 1 : 2 }, canSpin() ? 1 : 0]] as [IconName, string, string, Panel, number][]) : []),
     ["marea", "La Marea", s.city.b.fortaleza < 4 ? "Se abre con la Fortaleza en nivel 4" : `La próxima es la ${s.city.tide.best + 1}`, { k: "marea" }, 0],
     ["perla", "Nácar", s.boss.awake ? `Despierta: le queda el ${pct(s.boss.hp / s.boss.max)}` : "Duerme en el fondo", { k: "nacar" }, 0],
     ["trofeo", "Clasificación", "Las ciudades y Cordadas con más poder", { k: "rango" }, 0],

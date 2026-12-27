@@ -7,11 +7,12 @@ import {
   KNOW, KNOW_IDS, KNOW_MAX, knowCost, knowNeeds, LINES, litMax, marchMax, MAX_LEVEL, PRODUCER, prodAt, saveAt, SKILL_IDS, SKILLS, STAGES, stageOf, storeAt, times, TROOP_IDS, TROOPS, vaultAt, wallDpsAt, wallHpAt, type Branch,
 } from "../../core/data.ts";
 import type { BuildingId, City, LineId, TroopId } from "../../core/types.ts";
+import { home } from "../../core/war.ts";
 import { app } from "../app.ts";
 import { ART, buildingArt, dragonArt, url } from "../art.ts";
 import { snd } from "../audio/sound.ts";
 import { Icon } from "./icons.tsx";
-import { Bar, bg, cells, Costs, dur, Face, fmt, full, Next, pct, ROLE_ICON, roleOf, Rows, Rush, Sheet, Slide, span, Squad, Sure, tall, Tell } from "./kit.tsx";
+import { Bar, bg, cells, Costs, dur, Face, fmt, full, Next, pct, ROLE_ICON, roleOf, Rows, Rush, Sheet, Slide, span, Squad, Sure, tall, Tell, Velas } from "./kit.tsx";
 import { Tide } from "./casa.tsx";
 import { Stats, Versus } from "./libro.tsx";
 import { leads, nav, type Hint, type Panel } from "./nav.ts";
@@ -66,7 +67,14 @@ function effects(c: City, b: BuildingId): [string, string, string | null][] {
     case "almacen": return [row("Cabe de cada recurso", (x) => full(storeAt(x))), row("A salvo de saqueos", (x) => full(vaultAt(x)))];
     case "enfermeria": return [row("Caídos que se salvan", (x) => pct(saveAt(x))), row("Camas", (x) => full(bedsAt(x)))];
     case "atalaya": return [row("Alcance extra en el mapa", (x) => cells(Math.floor(x / 2))), row("Aviso de ataque", (x) => (x >= 5 ? "Quién y cuántos" : x >= 3 ? "Quién y si trae dragona" : "Quién"))];
-    case "muralla": return [row("Resistencia", (x) => full(wallHpAt(x))), row("Daño de las ballestas", (x) => `${full(wallDpsAt(x))} por s`)];
+    case "muralla": {
+      // en casa se pelea mejor aunque todavía no haya Muralla: por eso aquí nunca dice «Nada»
+      const at = (t: string, f: (x: number) => string): [string, string, string | null] => [t, f(l), l < MAX_LEVEL ? f(l + 1) : null];
+      return [
+        row("Resistencia", (x) => full(wallHpAt(x))), row("Daño de las ballestas", (x) => `${full(wallDpsAt(x))} por s`),
+        at("Si te ataca otra ciudad, tu tropa aguanta", (x) => `+${pct(home(x).hp - 1)}`), at("Y pega", (x) => `+${pct(home(x).atk - 1)}`),
+      ];
+    }
     default: return [];
   }
 }
@@ -97,8 +105,9 @@ function work(c: City, b: BuildingId, guide: Hint | null): View {
           <Bar v={(now - j.t0) / Math.max(1, j.t1 - j.t0)} text={`Nivel ${j.l} en ${dur(left)}`} />
           <div class="botones">
             <Sure ask="¿Detener? Vuelve el 80%" go={() => app.do({ t: "stop", k: "build", b })}>Detener</Sure>
-            <Rush ms={left} hot={hot} go={() => app.do({ t: "rush", k: "build", b })} />
+            <Rush ms={left} hot={hot && guide.btn !== "vela"} go={() => app.do({ t: "rush", k: "build", b })} />
           </div>
+          <Velas ms={left} job={{ k: "build", b }} hot={guide?.btn === "vela"} />
           {s.cor && left > 60_000 ? <button type="button" class="btn claro ancho" onClick={() => void app.op("corAsk", { b }).then((r) => !r.err && app.toast("Tu Cordada ya sabe que necesitas manos."))}><Icon n="mano" s={20} />Pedir ayuda a tu Cordada</button> : null}
         </div>
       ),
@@ -173,6 +182,7 @@ function drill(c: City, p: P, guide: Hint | null, pick: { u: TroopId; n: number 
               </div>
             ))}
             <Rush ms={left} hot={guide?.btn === "terminar"} go={() => app.do({ t: "rush", k: "train", u: q.u, n: q.n })} />
+            <Velas ms={left} job={{ k: "train", u: q.u, n: q.n }} hot={guide?.btn === "vela"} />
           </div>
         ) : null}
         <div class={q ? "bloque" : ""}>
@@ -246,6 +256,7 @@ function study(c: City, p: P, guide: Hint | null): View {
               <Sure ask="¿Detener? Vuelve el 80%" go={() => app.do({ t: "stop", k: "study", id: j.id })}>Detener</Sure>
               <Rush ms={j.t1 - now} hot={guide?.btn === "terminar"} go={() => app.do({ t: "rush", k: "study", id: j.id })} />
             </div>
+            <Velas ms={j.t1 - now} job={{ k: "study", id: j.id }} hot={guide?.btn === "vela"} />
           </div>
         ) : null}
         {(Object.keys(BRANCH_NAME) as Branch[]).map((b) => (
@@ -315,6 +326,7 @@ function heal(c: City): View {
             <b>{full(armyCount(j.a))} en cama</b>
             <Bar v={(now - j.t0) / Math.max(1, j.t1 - j.t0)} text={dur(j.t1 - now)} c="verde" />
             <Rush ms={j.t1 - now} go={() => app.do({ t: "rush", k: "heal" })} />
+            <Velas ms={j.t1 - now} job={{ k: "heal" }} />
           </div>
         ) : null}
         <div class="bloque">

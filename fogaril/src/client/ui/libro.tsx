@@ -4,11 +4,12 @@ import { trainBlock } from "../../core/city.ts";
 import { COUNTER, fearsOf, HURTS, winsOf } from "../../core/contras.ts";
 import { FOE_IDS, isTroop, TROOPS, UNITS } from "../../core/data.ts";
 import { BEASTS, PAGES, RUINS } from "../../core/libro.ts";
+import { home } from "../../core/war.ts";
 import type { Army, FoeId, TroopId, UnitId } from "../../core/types.ts";
 import { app } from "../app.ts";
 import { ART, portrait, sheetOf, url, yescaPic } from "../art.ts";
 import { Icon } from "./icons.tsx";
-import { Bar, bg, Face, fmt, full, roleOf, Sheet, tall, Tell } from "./kit.tsx";
+import { Bar, bg, Face, fmt, full, pct, roleOf, Sheet, tall, Tell } from "./kit.tsx";
 import { nav } from "./nav.ts";
 
 /** "Sargazo, el Contramaestre" → "Sargazo". */
@@ -163,6 +164,7 @@ export function Libro({ tab = 0, u }: { tab?: number | undefined; u?: UnitId | u
       {tab === 0 ? <Story /> : (
         <>
           <p class="nota">{tab === 1 ? "Quiénes son, cómo se les gana y a quién hay que cuidar de ellos." : "Quién le gana a quién, sin adivinar."}</p>
+          {tab === 2 ? <div class="bloque"><Tell n="muro">En casa se pelea mejor. Si te ataca otra ciudad, tu tropa y tu dragona aguantan al menos {pct(home(0).hp - 1)} más y pegan {pct(home(0).atk - 1)} más, y cada nivel de Muralla suma. Quien venga con lo mismo que tú tienes, pierde.</Tell></div> : null}
           <div class="tropas bloque">
             {(tab === 1 ? FOE_IDS : (Object.keys(TROOPS) as TroopId[])).map((x) => (
               <Face key={x} u={x} c={`tropa ${met(x) ? "" : "cerrada sombra"}`} label={met(x) ? shortName(x) : "Todavía no lo conoces"} onClick={() => see(x)}>

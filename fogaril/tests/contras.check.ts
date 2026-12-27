@@ -93,10 +93,10 @@ describe("el libro de Yesca", () => {
     for (const u of TROOP_IDS) expect(TROOPS[u].tip.length, u).toBeGreaterThan(30);
   });
   it("cada página se abre cuando toca", () => {
-    const at = (x: { tide?: number; boss?: number; quest?: number }) => PAGES.filter((p) => p.open({ tide: { best: x.tide ?? 0 }, c: { boss: x.boss ?? 0 }, quest: x.quest ?? 0 } as never)).map((p) => p.id);
+    const at = (x: { tide?: number; boss?: number; quest?: number; spin?: number }) => PAGES.filter((p) => p.open({ tide: { best: x.tide ?? 0 }, c: { boss: x.boss ?? 0, spin: x.spin ?? 0 }, quest: x.quest ?? 0 } as never)).map((p) => p.id);
     expect(at({})).toEqual(["bruma"]);
     expect(at({ tide: 1 })).toEqual(["bruma", "ultima"]);
-    expect(at({ tide: 15, boss: 1, quest: QUESTS.length })).toEqual(PAGES.map((p) => p.id));
+    expect(at({ tide: 15, boss: 1, spin: 1, quest: QUESTS.length })).toEqual(PAGES.map((p) => p.id));
     expect(RUINS).toHaveLength(12);
     for (const p of PAGES) expect(p.id === "bruma" || p.lock.length > 5).toBe(true);
   });

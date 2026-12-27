@@ -62,6 +62,10 @@ export const PAGES: readonly Page[] = [
     text: "Te lo prometí. La última vez que salí a la muralla no subieron desconocidos: subió la tripulación de mi barco, en fila, cada quien en su puesto. Nácar los reconoció antes que yo. Bajó por ellos y no volvió a subir. Esa noche dejé de contar las Mareas.",
   },
   {
+    id: "timon", name: "El timón", lock: "Gira el timón de Yesca", open: (c) => c.c.spin >= 1,
+    text: "Cuando bajé del barco a buscar ayuda me llevé el timón al hombro, para que no se fueran sin mí. Era una broma. Lo colgué en la torre y desde entonces gira solo por las noches, siempre hacia el mismo lado. Al principio pensé que estaba descompuesto. Ahora creo que allá abajo alguien sigue dando el rumbo.",
+  },
+  {
     id: "sargazo", name: "El contramaestre", lock: "Resiste la quinta Marea", open: (c) => c.tide.best >= 5,
     text: "Encallamos en la niebla y le ordené a Sargazo que no dejara su puesto hasta que yo volviera con ayuda. No volví. Cien inviernos después sigue pasando lista. Si lo oyes gritar un nombre y nadie contesta, es el mío.",
   },

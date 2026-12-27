@@ -88,7 +88,8 @@ export const vaultAt = (lvl: number): number => nice(1800 * 1.6 ** lvl);
 /** Caídos que se salvan, de 0 a 1. */
 export const saveAt = (lvl: number): number => 0.1 + 0.03 * lvl;
 export const bedsAt = (lvl: number): number => 20 + Math.round((60 * lvl ** 1.95) / 10) * 10;
-export const wallHpAt = (lvl: number): number => (lvl <= 0 ? 0 : Math.round(2600 * 1.5 ** (lvl - 1)));
+/** Un ejército del tamaño de quien la levantó tarda de diez a quince segundos en abrirla. */
+export const wallHpAt = (lvl: number): number => (lvl <= 0 ? 0 : Math.round(20_800 * 1.5 ** (lvl - 1)));
 export const wallDpsAt = (lvl: number): number => (lvl <= 0 ? 0 : Math.round(60 * 1.46 ** (lvl - 1)));
 export const litMax = (fort: number): number => 1 + Math.floor(fort * 0.7);
 export const marchMax = (fort: number): number => (fort >= 12 ? 6 : fort >= 9 ? 5 : fort >= 7 ? 4 : fort >= 4 ? 3 : fort >= 2 ? 2 : 1);
