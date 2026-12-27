@@ -11,7 +11,7 @@ export const CAMPS: readonly Army[] = [
   { ahogado: 62 },
   { ahogado: 117, sabueso: 12 },
   { ahogado: 208, sabueso: 37 },
-  { ahogado: 244, sabueso: 40, hachero: 15 },
+  { ahogado: 182, sabueso: 46, hachero: 15 },
   { ahogado: 314, sabueso: 63, hachero: 38, nigromante: 6 },
   { ahogado: 507, sabueso: 138, hachero: 94, nigromante: 16, arponero: 16 },
   { ahogado: 566, sabueso: 147, hachero: 136, nigromante: 17, arponero: 28, gargola: 28 },

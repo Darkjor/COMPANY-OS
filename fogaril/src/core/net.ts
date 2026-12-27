@@ -1,0 +1,77 @@
+/** Lo que viaja entre el navegador y el servidor. */
+import type { BattleCfg, Order } from "./battle.ts";
+import type { Army, City, Cost, FormId, KnowId, LineId, Res, TroopId } from "./types.ts";
+
+export type MarchKind = "camp" | "fogaril" | "senorio" | "galeon" | "ruina" | "ciudad" | "puesto" | "halcon" | "nacar";
+export interface March {
+  id: string;
+  uid: string;
+  who: string;
+  kind: MarchKind;
+  /** go: de ida · wait: esperando que la dirijas · back: de vuelta. */
+  st: "go" | "wait" | "back";
+  from: [number, number];
+  to: [number, number];
+  /** A dónde va, para mostrar. */
+  name: string;
+  l: number;
+  t0: number;
+  t1: number;
+  army: Army;
+  dragon: boolean;
+  direct: boolean;
+  form: FormId;
+  loot?: Cost;
+}
+/** Ataque o halcón que viene hacia mí. */
+export interface Incoming { id: string; who: string; tag: string; from: [number, number]; t0: number; t1: number; size: number | null; dragon: boolean }
+export interface Post { id: string; uid: string; who: string; at: [number, number]; name: string; army: Army; mine: boolean }
+export interface Report {
+  id: string;
+  t: number;
+  k: "win" | "lose" | "def" | "saqueo" | "halcon" | "marea" | "nacar" | "nota";
+  title: string;
+  text?: string;
+  at?: [number, number];
+  sent?: Army;
+  dead?: Army;
+  hurt?: Army;
+  foe?: Army;
+  foeDead?: Army;
+  loot?: Cost;
+  xp?: number;
+  dragon?: number;
+  dmg?: number;
+  spy?: { bag: Cost; safe: number; troops: Army | null; b: Partial<City["b"]> | null; dragon: { lvl: number; line: LineId | null; home: boolean } | null };
+  replay?: boolean;
+  seen?: boolean;
+}
+export interface Ticket { id: string; k: "puerta" | "marea" | "marcha"; cfg: BattleCfg; until: number; title: string }
+export interface BossView { n: number; hp: number; max: number; t0: number; t1: number; awake: boolean; mine: number; tries: number; again: number; top: { name: string; tag: string; dmg: number }[]; last: { won: boolean; share: number } | null }
+export interface Me { uid: string; name: string; safe: boolean; q: number; r: number; busy: number; mute: string[]; local?: boolean }
+export interface State {
+  now: number;
+  me: Me;
+  city: City;
+  world: { id: string; name: string; seed: number; pop: number };
+  marches: March[];
+  incoming: Incoming[];
+  posts: Post[];
+  ticket: Ticket | null;
+  boss: BossView;
+  cor: { id: string; name: string; tag: string; role: number; asks: number; reqs: number } | null;
+  unread: number;
+  chat: { w: number; c: number };
+}
+export interface CityView { uid: string; name: string; tag: string; cid: string; q: number; r: number; fort: number; pow: number; shield: number; stage: number; line: LineId | null; bot: boolean }
+export interface SiteView { q: number; r: number; down?: number; own?: { uid: string; name: string; tag: string; cid: string }; calm?: number; busy?: number }
+export interface MapView { cities: CityView[]; sites: SiteView[]; at: number }
+export interface Ask { id: string; uid: string; name: string; what: string; l: number; t1: number; by: string[] }
+export interface Member { uid: string; name: string; role: number; pow: number; seen: number }
+export interface CorView { id: string; name: string; tag: string; desc: string; open: boolean; pow: number; mem: Member[]; req: { uid: string; name: string; pow: number }[]; asks: Ask[] }
+export interface CorRow { id: string; name: string; tag: string; desc: string; open: boolean; pow: number; n: number }
+export interface Msg { id: string; t: number; uid: string; name: string; tag: string; text: string }
+export interface RankRow { uid: string; name: string; tag: string; val: number; fort: number }
+export interface Outcome { win: boolean; report: Report; state: State }
+export type { Order, BattleCfg, KnowId, Res, TroopId };
+export const ROLES = ["Miembro", "Oficial", "Guía"] as const;

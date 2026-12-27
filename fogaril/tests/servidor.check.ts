@@ -1,0 +1,368 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { Battle } from "../src/core/battle.ts";
+import { HOUR, MIN } from "../src/core/data.ts";
+import { dist } from "../src/core/hex.ts";
+import type { MapView, Report, State, Ticket } from "../src/core/net.ts";
+import type { City, CityCmd } from "../src/core/types.ts";
+import { siteAt, sitesIn } from "../src/core/world.ts";
+import { handle, soften, type Env } from "../src/server/api.ts";
+import type { CityDoc } from "../src/server/game.ts";
+import { MemStore } from "../src/server/store.ts";
+
+let now = 1_800_000_000_000;
+let store: MemStore;
+let env: Env;
+type R = { err?: string; auth?: boolean; state: State; k: string; map: MapView; ticket: Ticket; reports: Report[]; chat: { text: string; uid: string }[]; [x: string]: unknown };
+let ip = 0;
+const call = async (b: object): Promise<R> => (await handle(env, b, `10.0.0.${ip++}`)) as R;
+class Player {
+  k = "";
+  s!: State;
+  async join(): Promise<this> {
+    const r = await call({ op: "guest" });
+    expect(r.err).toBeUndefined();
+    this.k = r.k;
+    this.s = r.state;
+    return this;
+  }
+  async do(op: string, b: object = {}): Promise<R> {
+    const r = await call({ op, k: this.k, ...b });
+    if (r.state) this.s = r.state;
+    return r;
+  }
+  cmd(...l: CityCmd[]): Promise<R> {
+    return this.do("cmd", { l });
+  }
+  /** Atajo de prueba: toca la ciudad guardada. */
+  async cheat(fn: (c: City, d: CityDoc) => void): Promise<void> {
+    const r = store.data.get("cty")!.get(this.s.me.uid)!;
+    fn((r.d as CityDoc).c, r.d as CityDoc);
+    await this.do("sync");
+  }
+  near(k: string, l?: number): { q: number; r: number; l: number } {
+    const x = sitesIn(this.s.world.seed, this.s.me.q, this.s.me.r, 6).filter((y) => y.k === k && (l === undefined || y.l === l)).sort((a, b) => dist(this.s.me.q, this.s.me.r, a.q, a.r) - dist(this.s.me.q, this.s.me.r, b.q, b.r))[0];
+    expect(x).toBeDefined();
+    return { q: x!.q, r: x!.r, l: x!.l };
+  }
+  async last(): Promise<Report> {
+    return (await this.do("reports")).reports[0]!;
+  }
+}
+const play = (t: Ticket): unknown[] => {
+  const b = new Battle(t.cfg, false);
+  while (!b.over) {
+    if (b.k % 20 === 5) b.order("aliento", 0, 6, 1, 0);
+    b.step();
+  }
+  return b.orders;
+};
+
+beforeEach(() => {
+  now = 1_800_000_000_000;
+  store = new MemStore();
+  env = { store, now: () => now };
+});
+
+describe("entrar", () => {
+  it("cada quien recibe su ciudad en un lugar distinto del mismo mundo", async () => {
+    const l = await Promise.all(Array.from({ length: 9 }, () => new Player().join()));
+    expect(new Set(l.map((p) => `${p.s.me.q},${p.s.me.r}`)).size).toBe(9);
+    expect(new Set(l.map((p) => p.s.world.id)).size).toBe(1);
+    expect(new Set(l.map((p) => p.s.me.name)).size).toBe(9);
+  });
+  it("sin llave no hay entrada", async () => {
+    expect((await call({ op: "sync", k: "m1.x.y" })).auth).toBe(true);
+    const p = await new Player().join();
+    const [w, , t] = p.k.split(".");
+    const q = await new Player().join();
+    expect((await call({ op: "sync", k: `${w}.${q.s.me.uid}.${t}` })).auth).toBe(true);
+    expect((await call({ op: "sync", k: null })).auth).toBe(true);
+    expect((await call([])).err).toBeTruthy();
+  });
+  it("la cuenta se protege, se recupera y se borra", async () => {
+    const p = await new Player().join();
+    expect((await p.do("name", { name: "Brisa del Norte" })).err).toBeUndefined();
+    expect(p.s.me.name).toBe("Brisa del Norte");
+    const code = (await p.do("protect", { pass: "secreto1" })).code as string;
+    expect(code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    expect((await call({ op: "login", name: "brisa del norte", pass: "otra" })).err).toMatch(/no coinciden/);
+    const k = (await call({ op: "login", name: "brisa del norte", pass: "secreto1" })).k;
+    expect((await call({ op: "sync", k })).state.me.uid).toBe(p.s.me.uid);
+    expect((await call({ op: "rescue", name: "Brisa del Norte", code: "MALO", pass: "nueva123" })).err).toBeTruthy();
+    const k2 = (await call({ op: "rescue", name: "Brisa del Norte", code: code.toLowerCase(), pass: "nueva123" })).k;
+    expect((await call({ op: "sync", k })).auth).toBe(true);
+    expect((await call({ op: "sync", k: k2 })).state.me.name).toBe("Brisa del Norte");
+    const q = await new Player().join();
+    expect((await q.do("name", { name: "BRISA DEL NORTE" })).err).toMatch(/ya lo tiene/);
+    expect((await call({ op: "erase", k: k2 })).bye).toBe(true);
+    expect((await call({ op: "sync", k: k2 })).auth).toBe(true);
+    expect((await q.do("name", { name: "Brisa del Norte" })).err).toBeUndefined();
+  });
+  it("nadie guarda contraseñas ni llaves a la vista", async () => {
+    const p = await new Player().join();
+    await p.do("protect", { pass: "miclavesecreta" });
+    const all = store.dump();
+    expect(all).not.toContain("miclavesecreta");
+    expect(all).not.toContain(p.k);
+  });
+});
+
+describe("campamentos", () => {
+  it("50 arqueros traen el botín completos; 49 no vuelven", async () => {
+    const p = await new Player().join();
+    await p.cheat((c) => (c.troops = { arquero: 99 }));
+    const s = p.near("camp", 1);
+    expect((await p.do("send", { ...s, army: { arquero: 50 } })).err).toBeUndefined();
+    expect(p.s.city.troops.arquero).toBe(49);
+    expect(p.s.city.away).toBe(50);
+    now += 3 * MIN;
+    await p.do("sync");
+    let r = await p.last();
+    expect([r.k, r.dead]).toEqual(["win", {}]);
+    expect(p.s.city.troops.arquero).toBe(99);
+    expect(p.s.city.away).toBe(0);
+    expect(r.loot!.com).toBeGreaterThan(50);
+    expect((await p.do("send", { ...s, army: { arquero: 49 } })).err).toMatch(/ya no queda nadie/);
+    now += 10 * MIN;
+    await p.do("send", { ...s, army: { arquero: 49 } });
+    now += 3 * MIN;
+    await p.do("sync");
+    r = await p.last();
+    expect([r.k, r.dead]).toEqual(["lose", { arquero: 49 }]);
+    expect(p.s.city.troops.arquero).toBe(50);
+    expect(p.s.city.away).toBe(0);
+  });
+  it("no se puede mandar lo que no se tiene ni llegar más allá de la luz", async () => {
+    const p = await new Player().join();
+    await p.cheat((c) => (c.troops = { arquero: 60 }));
+    const s = p.near("camp", 1);
+    expect((await p.do("send", { ...s, army: { arquero: 61 } })).err).toMatch(/No tienes tantos/);
+    expect((await p.do("send", { ...s, army: { arquero: -5 } })).err).toBeTruthy();
+    expect((await p.do("send", { ...s, army: { porteador: 0, ahogado: 5 } })).err).toBeTruthy();
+    expect((await p.do("send", { ...s, army: { arquero: 5 }, dragon: true })).err).toBeTruthy();
+    expect((await p.do("send", { q: 0, r: 0, army: {} })).err).toBeTruthy();
+    const far = sitesIn(p.s.world.seed, p.s.me.q, p.s.me.r, 16).find((x) => x.k === "camp" && dist(p.s.me.q, p.s.me.r, x.q, x.r) > 14)!;
+    expect((await p.do("send", { q: far.q, r: far.r, army: { arquero: 5 } })).err).toMatch(/alcance/);
+  });
+  it("una batalla dirigida vale lo que hicieron las órdenes", async () => {
+    const p = await new Player().join();
+    await p.cmd({ t: "hatch", name: "Ascua" });
+    await p.cheat((c) => (c.troops = { arquero: 45, recluta: 20 }));
+    const s = p.near("camp", 1);
+    await p.do("send", { ...s, army: { arquero: 45, recluta: 20 }, dragon: true, direct: true });
+    now += 2 * MIN;
+    await p.do("sync");
+    expect(p.s.ticket?.k).toBe("marcha");
+    const orders = play(p.s.ticket!);
+    const live = new Battle(p.s.ticket!.cfg, false).run(orders as never);
+    const id = p.s.ticket!.id;
+    const r = (await p.do("fight", { id, orders })) as R & { win: boolean; report: Report };
+    expect(r.win).toBe(live.win === 0);
+    expect((r.report.sent!.arquero ?? 0) - (r.report.dead!.arquero ?? 0)).toBe(live.survivors(0).arquero);
+    expect((await p.do("fight", { id, orders })).err).toMatch(/ya terminó/);
+    const rp = (await p.do("replay", { id: r.report.id })) as unknown as { orders: unknown[]; cfg: unknown };
+    expect(rp.orders.length).toBeGreaterThan(0);
+    now += 5 * MIN;
+    await p.do("sync");
+    expect(p.s.city.dragon.out).toBe(false);
+  });
+  it("si nadie la dirige a tiempo, se pelea sola", async () => {
+    const p = await new Player().join();
+    await p.cmd({ t: "hatch", name: "Ascua" });
+    await p.cheat((c) => (c.troops = { arquero: 60 }));
+    await p.do("send", { ...p.near("camp", 1), army: { arquero: 60 }, dragon: true, direct: true });
+    now += 30 * MIN;
+    await p.do("sync");
+    expect((await p.last()).k).toBe("win");
+    expect(p.s.city.troops.arquero).toBe(60);
+    expect(p.s.city.dragon.out).toBe(false);
+  });
+  it("dos personas no arrasan el mismo campamento", async () => {
+    const a = await new Player().join();
+    const b = await new Player().join();
+    for (const p of [a, b]) await p.cheat((c) => ((c.troops = { arquero: 500 }), (c.b.atalaya = 14)));
+    const s = sitesIn(a.s.world.seed, a.s.me.q, a.s.me.r, 6).filter((x) => x.k === "camp" && x.l <= 3).sort((x, y) => dist(b.s.me.q, b.s.me.r, x.q, x.r) - dist(b.s.me.q, b.s.me.r, y.q, y.r)).map((x) => ({ q: x.q, r: x.r }))[0]!;
+    await a.do("send", { ...s, army: { arquero: 200 } });
+    await b.do("send", { ...s, army: { arquero: 200 } });
+    now += 10 * MIN;
+    await a.do("sync");
+    await b.do("sync");
+    const [x, y] = [await a.last(), await b.last()];
+    expect([x.k, y.k].sort()).toEqual(["nota", "win"]);
+    expect(a.s.city.troops.arquero! + b.s.city.troops.arquero!).toBe(1000);
+  });
+});
+
+describe("fogariles y Cordadas", () => {
+  it("se encienden, dan recursos, se cuidan y cambian de manos", async () => {
+    const a = await new Player().join();
+    const b = await new Player().join();
+    for (const p of [a, b]) await p.cheat((c) => ((c.troops = { arquero: 600, alabardero: 200 }), (c.b.atalaya = 14), (c.b.fortaleza = 6)));
+    const s = a.near("fogaril", 1);
+    await a.do("send", { ...s, army: { arquero: 100 }, stay: true });
+    now += 5 * MIN;
+    await a.do("sync");
+    expect(a.s.city.lit.length).toBe(1);
+    expect(a.s.posts[0]!.army.arquero).toBe(100);
+    expect(a.s.city.away).toBe(100);
+    expect((await b.do("send", { ...s, army: { arquero: 500 } })).err).toMatch(/Acaban de encenderlo/);
+    now += 3 * HOUR;
+    expect((await b.do("send", { ...s, army: { arquero: 500, alabardero: 150 } })).err).toBeUndefined();
+    now += 20 * MIN;
+    await b.do("sync");
+    await a.do("sync");
+    expect((await b.last()).k).toBe("win");
+    expect(b.s.city.lit.length).toBe(1);
+    expect(a.s.city.lit.length).toBe(0);
+    expect(a.s.posts.length).toBe(0);
+    expect(a.s.city.away).toBe(0);
+    await b.do("quench", { q: s.q, r: s.r });
+    expect(b.s.city.lit.length).toBe(0);
+  });
+  it("una Cordada se funda, acepta gente, se ayuda y se refuerza", async () => {
+    const a = await new Player().join();
+    const b = await new Player().join();
+    expect((await a.do("corNew", { name: "Los de Arriba", tag: "arr" })).err).toMatch(/cuesta/);
+    for (const p of [a, b]) await p.cheat((c) => ((c.bag.com = 50_000), (c.bag.mad = 50_000), (c.bag.pie = 50_000), (c.bag.hie = 50_000), (c.troops = { arquero: 100 }), (c.b.almacen = 6), (c.b.fortaleza = 5), (c.b.granja = 4)));
+    expect((await a.do("corNew", { name: "Los de Arriba", tag: "arr" })).err).toBeUndefined();
+    expect(a.s.cor!.tag).toBe("ARR");
+    await a.do("corEdit", { desc: "Aquí no se suelta la cuerda", open: false });
+    expect((await b.do("corJoin", { id: a.s.cor!.id })).msg).toMatch(/solicitud/);
+    expect(b.s.cor).toBeNull();
+    await a.do("corAnswer", { uid: b.s.me.uid, yes: true });
+    await b.do("sync");
+    expect(b.s.cor!.id).toBe(a.s.cor!.id);
+    await a.cmd({ t: "build", b: "granja" });
+    const t1 = a.s.city.builds[0]!.t1;
+    expect((await a.do("corAsk", { i: 0 })).err).toBeUndefined();
+    expect((await b.do("corHelp")).helped).toBe(1);
+    await a.do("sync");
+    expect(a.s.city.builds[0]!.t1).toBeLessThanOrEqual(t1 - MIN);
+    await b.do("send", { q: a.s.me.q, r: a.s.me.r, army: { arquero: 40 } });
+    now += 10 * MIN;
+    await a.do("sync");
+    expect(a.s.posts[0]!.army.arquero).toBe(40);
+    await b.do("sync");
+    await b.do("recall", { id: b.s.posts[0]!.id });
+    now += 10 * MIN;
+    await b.do("sync");
+    expect(b.s.city.troops.arquero).toBe(100);
+    expect(b.s.city.away).toBe(0);
+    await a.do("corLeave");
+    await b.do("sync");
+    expect(b.s.cor!.role).toBe(2);
+  });
+});
+
+describe("guerra entre ciudades", () => {
+  it("saquea sin pasar de lo escondido, da tregua y avisa a los dos", async () => {
+    const a = await new Player().join();
+    const b = await new Player().join();
+    await a.cheat((c) => ((c.troops = { arquero: 900, alabardero: 300, porteador: 100 }), (c.b.atalaya = 8)));
+    await b.cheat((c) => ((c.troops = { recluta: 60 }), (c.bag.com = 9000), Object.assign(c.b, { fortaleza: 9, atalaya: 9, academia: 9, cuartel: 9, nido: 9, casas: 9, granja: 9, mina: 9, cantera: 9 })));
+    const at = { q: b.s.me.q, r: b.s.me.r };
+    expect((await a.do("send", { ...at, army: { arquero: 100 } })).err).toMatch(/tregua/);
+    now += 49 * HOUR;
+    await b.cheat((c) => (c.bag.com = 9000));
+    await a.do("send", { kind: "halcon", ...at });
+    now += 5 * MIN;
+    await a.do("sync");
+    const spy = await a.last();
+    expect([spy.k, spy.spy!.troops]).toEqual(["halcon", { recluta: 60 }]);
+    expect((await a.do("send", { ...at, army: { arquero: 900, alabardero: 300, porteador: 100 } })).err).toBeUndefined();
+    await b.do("sync");
+    expect(b.s.incoming[0]!.size).toBe(1300);
+    now += 30 * MIN;
+    await a.do("sync");
+    const r = await a.last();
+    expect(r.k).toBe("win");
+    expect(r.loot!.com).toBeGreaterThan(1000);
+    await b.do("sync");
+    expect(b.s.city.shield).toBeGreaterThan(now);
+    expect(b.s.city.troops.recluta).toBeGreaterThanOrEqual(24);
+    expect(b.s.city.bag.com).toBeGreaterThan(b.s.city.b.almacen * 1000);
+    expect((await b.last()).k).toBe("saqueo");
+    expect((await a.do("send", { ...at, army: { arquero: 10 } })).err).toMatch(/tregua/);
+  });
+  it("las ciudades automáticas se pueden atacar para practicar", async () => {
+    const l = await Promise.all(Array.from({ length: 5 }, () => new Player().join()));
+    const a = l[4]!;
+    const map = (await a.do("map", { q: a.s.me.q, r: a.s.me.r, d: 20 })).map;
+    const bot = map.cities.find((c) => c.bot)!;
+    expect(bot.fort).toBeGreaterThanOrEqual(2);
+    await a.cheat((c) => ((c.troops = { arquero: 4000 }), (c.b.atalaya = 14)));
+    expect((await a.do("send", { q: bot.q, r: bot.r, army: { arquero: 4000 } })).err).toBeUndefined();
+    now += HOUR;
+    await a.do("sync");
+    expect((await a.last()).k).toBe("win");
+  });
+});
+
+describe("Marea y Nácar", () => {
+  it("la puerta enseña a pelear y no mata a nadie", async () => {
+    const p = await new Player().join();
+    await p.cmd({ t: "hatch", name: "Ascua" });
+    await p.cheat((c) => (c.troops = { recluta: 30 }));
+    const t = (await p.do("home", { w: "puerta", dragon: true })).ticket;
+    expect((await p.do("send", { ...p.near("camp", 1), army: { recluta: 5 } })).err).toMatch(/batalla que tienes en curso/);
+    const r = await p.do("fight", { id: t.id, orders: play(t) });
+    expect(r.win).toBe(true);
+    expect(p.s.city.c.gate).toBe(1);
+    expect(p.s.city.troops.recluta).toBe(30);
+  });
+  it("la Marea paga al resistir y descansa entre una y otra", async () => {
+    const p = await new Player().join();
+    await p.cmd({ t: "hatch", name: "Ascua" });
+    await p.cheat((c) => ((c.troops = { arquero: 200 }), (c.b.fortaleza = 4), (c.b.muralla = 2)));
+    const t = (await p.do("home", { w: "marea", form: "abanico", dragon: true })).ticket;
+    await p.do("fight", { id: t.id, orders: play(t) });
+    expect(p.s.city.tide.best).toBe(1);
+    expect((await p.do("home", { w: "marea" })).err).toMatch(/todavía no/);
+  });
+  it("Nácar es de todos: el daño se suma y paga a quien peleó", async () => {
+    const a = await new Player().join();
+    const b = await new Player().join();
+    for (const p of [a, b]) {
+      await p.cmd({ t: "hatch", name: "Ascua" });
+      await p.cheat((c) => ((c.troops = { arquero: 1500, alabardero: 500 }), (c.b.fortaleza = 8), (c.b.nido = 8), (c.dragon.lvl = 9)));
+      expect((await p.do("send", { q: 0, r: 0, army: { arquero: 1500, alabardero: 500 }, dragon: true })).err).toBeUndefined();
+    }
+    now += 3 * MIN;
+    await a.do("sync");
+    await b.do("sync");
+    expect((await a.last()).dmg).toBeGreaterThan(1000);
+    expect(a.s.boss.awake).toBe(true);
+    expect(a.s.boss.hp).toBeLessThan(a.s.boss.max);
+    expect(a.s.boss.top.length).toBe(2);
+    expect(a.s.boss.tries).toBe(2);
+    now += 80 * HOUR;
+    await a.do("sync");
+    expect(a.s.boss.last!.share).toBeGreaterThan(0.05);
+    expect((await a.do("reports")).reports.some((r) => r.loot && r.k === "nacar")).toBe(true);
+    expect(siteAt(a.s.world.seed, 0, 0)!.k).toBe("nacar");
+  });
+});
+
+describe("charla", () => {
+  it("llega a todos, se limpia y se puede silenciar", async () => {
+    const a = await new Player().join();
+    const b = await new Player().join();
+    expect((await a.do("say", { ch: "w", text: "Hola\u202e a \u200btodos  " })).chat[0]!.text).toBe("Hola a todos");
+    expect((await b.do("chat", { ch: "w" })).chat.length).toBe(1);
+    expect((await a.do("say", { ch: "w", text: "otra" })).err).toMatch(/Espera/);
+    expect((await a.do("say", { ch: "c", text: "nadie" })).err).toMatch(/ninguna Cordada/);
+    await b.do("mute", { uid: a.s.me.uid, on: true });
+    expect((await b.do("chat", { ch: "w" })).chat.length).toBe(0);
+    expect(soften("eres un pendejo")).toBe("eres un p······");
+  });
+  it("la tabla ordena por poder y no cuenta ciudades automáticas", async () => {
+    const l = await Promise.all(Array.from({ length: 6 }, () => new Player().join()));
+    await l[3]!.cheat((c) => (c.b.fortaleza = 9));
+    await l[3]!.do("sync");
+    now += 2 * MIN;
+    await l[3]!.do("sync");
+    const r = (await l[0]!.do("rank")).rank as { uid: string; name: string }[];
+    expect(r[0]!.uid).toBe(l[3]!.s.me.uid);
+    expect(r.length).toBe(6);
+  });
+});
