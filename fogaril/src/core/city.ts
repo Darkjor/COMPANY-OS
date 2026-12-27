@@ -10,7 +10,7 @@ import { fail, type Army, type BuildingId, type City, type CityCmd, type CityEve
 
 export const CITY_V = 1;
 export const QUEUE_MAX = 4;
-export const zeroCounters = (): Counters => ({ camp: 0, campL: 0, beacon: 0, train: 0, archer: 0, feed: 0, study: 0, direct: 0, skill: 0, ruin: 0, hold: 0, pvp: 0, scout: 0, boss: 0, tide: 0, send: 0, loot: 0, kill: 0 });
+export const zeroCounters = (): Counters => ({ camp: 0, campL: 0, beacon: 0, train: 0, archer: 0, feed: 0, study: 0, direct: 0, skill: 0, ruin: 0, hold: 0, pvp: 0, scout: 0, boss: 0, tide: 0, send: 0, loot: 0, kill: 0, gate: 0 });
 
 export function newCity(now: number): City {
   const b = Object.fromEntries(BUILDING_IDS.map((k) => [k, 0])) as Record<BuildingId, number>;

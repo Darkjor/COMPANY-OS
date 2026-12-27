@@ -24,10 +24,10 @@ export const QUESTS: readonly Quest[] = [
   q("aserradero1", "Leña y vigas", "Todo lo que hay aquí se hizo con madera. Lo que falta, también.", b("aserradero", 1), { mad: 600, pie: 300 }, "b:aserradero"),
   q("cuartel1", "Gente con espada", "Abajo se oyen pasos. Levanta el Cuartel antes de que se oigan aquí.", b("cuartel", 1), { com: 700, mad: 400, hie: 400 }, "b:cuartel"),
   q("reclutas", "Treinta voluntarios", "Bueno, voluntarios. Entrena treinta reclutas y no les digas a dónde van.", { k: "have", u: "recluta", n: 30 }, { com: 600, hie: 300, asc: 10 }, "tropa:recluta"),
-  q("primer", "Bautizo de fuego", "Hay un campamento de ahogados al pie de la montaña. Ve con los reclutas y con ella. Tú le dices dónde soplar.", c("camp", 1), { com: 900, mad: 900, asc: 15 }, "camp:1", { xp: 25 }),
+  q("primer", "Bautizo de fuego", "Ya están en la puerta. Sal con los reclutas y con ella. Tú le dices dónde soplar.", c("gate", 1), { com: 900, mad: 900, asc: 15 }, "puerta", { xp: 25 }),
   q("cuartel2", "Los de la muralla", "Los reclutas aguantan. Pero los que ganan guerras tiran desde lejos. Sube el Cuartel.", b("cuartel", 2), { com: 1200, mad: 1500 }, "b:cuartel"),
   q("arqueros50", "Cincuenta, no cuarenta y nueve", "Con cincuenta arqueros arrasas un campamento de nivel 1 sin perder a nadie. Con cuarenta y nueve no vuelve ninguno. No me preguntes cómo lo sé.", { k: "have", u: "arquero", n: 50 }, { com: 900, mad: 1100, asc: 15 }, "tropa:arquero"),
-  q("arrasa", "Haz la cuenta", "Mándalos solos y mira el pronóstico antes de salir: te dice cuántos vuelven.", c("camp", 2), { com: 1200, mad: 1200, hie: 300 }, "camp:1"),
+  q("arrasa", "Haz la cuenta", "Abajo hay un campamento de nivel 1. Mándalos y mira el pronóstico antes de salir: te dice cuántos vuelven.", c("camp", 1), { com: 1200, mad: 1200, hie: 300, asc: 15 }, "camp:1"),
   q("cantera1", "Piedra sobre piedra", "La montaña es de basalto. Aprovéchala antes de que se nos caiga encima.", b("cantera", 1), { pie: 900, mad: 400 }, "b:cantera"),
   q("mina1", "Hacia abajo", "Hierro para las espadas. No caven demasiado hondo: ahí empieza ella.", b("mina", 1), { hie: 700, com: 400 }, "b:mina"),
   q("fort2", "Una fortaleza de verdad", "Cuando la Fortaleza crece, crece todo. Súbela.", b("fortaleza", 2), { com: 1500, mad: 1500, pie: 1000, asc: 20 }, "b:fortaleza"),
@@ -102,7 +102,7 @@ export function goalText(g: Goal): string {
     case "tide": return g.n === 1 ? "Resiste la primera Marea" : `Resiste la Marea ${g.n}`;
     case "c": {
       const t: Partial<Record<keyof Counters, string>> = {
-        camp: g.n === 1 ? "Arrasa un campamento" : `Arrasa ${g.n} campamentos`, campL: `Arrasa un campamento de nivel ${g.n}`, feed: "Dale de comer a tu dragona", ruin: "Explora unas ruinas",
+        gate: "Defiende la puerta", camp: g.n === 1 ? "Arrasa un campamento" : `Arrasa ${g.n} campamentos`, campL: `Arrasa un campamento de nivel ${g.n}`, feed: "Dale de comer a tu dragona", ruin: "Explora unas ruinas",
         scout: "Manda un halcón a explorar", hold: "Vence a un señorío", boss: "Ataca a Nácar", send: "Únete a una Cordada o funda una", pvp: "Vence a otra ciudad", skill: `Usa ${g.n} habilidades en batalla`,
       };
       return t[g.c] ?? "";

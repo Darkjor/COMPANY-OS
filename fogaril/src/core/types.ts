@@ -44,7 +44,7 @@ export interface Dragon {
 export interface Counters {
   camp: number; campL: number; beacon: number; train: number; archer: number; feed: number; study: number;
   direct: number; skill: number; ruin: number; hold: number; pvp: number; scout: number; boss: number; tide: number; send: number;
-  loot: number; kill: number;
+  loot: number; kill: number; gate: number;
 }
 
 /** Fogaril en poder de la ciudad: q, r, recurso y nivel. */

@@ -43,7 +43,7 @@ export const BUILDING_IDS = Object.keys(BUILDINGS) as BuildingId[];
 export const MAX_LEVEL = 15;
 const COST_GROWTH = 1.86;
 /** Segundos de obra para llegar a cada nivel, antes del peso del edificio. */
-const BUILD_SECS = [0, 4, 12, 40, 110, 280, 620, 1300, 2500, 4500, 8000, 13500, 22000, 34000, 50000, 72000] as const;
+const BUILD_SECS = [0, 4, 15, 60, 210, 720, 2100, 4800, 9600, 16500, 27000, 42000, 64000, 93000, 130000, 180000] as const;
 
 export function buildCost(b: BuildingId, lvl: number): Cost {
   const out: Cost = {};
@@ -246,7 +246,7 @@ export const STAGES = [
   { from: 16, name: "Gran Dragona" },
 ] as const;
 export const stageOf = (lvl: number, born = true): number => (!born ? 0 : lvl >= 16 ? 4 : lvl >= 10 ? 3 : lvl >= 5 ? 2 : 1);
-export const dragonNeed = (lvl: number): number => Math.round(30 * 1.5 ** (lvl - 1));
+export const dragonNeed = (lvl: number): number => Math.round(32 * 1.6 ** (lvl - 1));
 export const dragonAtk = (lvl: number): number => Math.round(130 * 1.34 ** (lvl - 1));
 export const dragonHp = (lvl: number): number => Math.round(1500 * 1.34 ** (lvl - 1));
 /** Cuántas celdas de mapa alumbra según su etapa. */
@@ -295,5 +295,5 @@ export const times = (c: Cost, n: number): Cost => {
 };
 export const bagSum = (c: Cost): number => RES.reduce((s, k) => s + (c[k] ?? 0), 0);
 /** Ascuas para terminar al instante lo que falta. */
-export const rushCost = (ms: number): number => (ms <= 15_000 ? 0 : Math.max(1, Math.ceil((ms / MIN) ** 0.86 * 0.9)));
+export const rushCost = (ms: number): number => (ms <= 15_000 ? 0 : Math.max(1, Math.ceil((ms / MIN) ** 0.9 * 0.9)));
 export const lvlOf = (c: City, b: BuildingId): number => c.b[b] ?? 0;
