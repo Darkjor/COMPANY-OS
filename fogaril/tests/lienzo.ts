@@ -47,7 +47,14 @@ export class GL {
   private cache = new Map<string, Tex>();
   cv: HTMLCanvasElement;
   constructor(c: HTMLCanvasElement) { this.cv = c; }
-  make(size: number, _fn: unknown, h = size): Tex { return { t: 0, w: size, h, ok: true, kind: "soft" }; }
+  make(size: number, fn: (c: CanvasRenderingContext2D) => void, h = size): Tex {
+    if (!lib) return { t: 0, w: size, h, ok: true, kind: "soft" };
+    const c = lib.createCanvas(size, h);
+    fn(c.getContext("2d"));
+    const url = `hecha:${pics.size}`;
+    pics.set(url, c);
+    return { t: 0, w: size, h, ok: true, url };
+  }
   repeat(): void { /* nada */ }
   img(url: string): Tex {
     vista.urls.add(url);

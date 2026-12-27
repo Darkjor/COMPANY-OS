@@ -4,7 +4,7 @@ import { UNITS, type SkillId } from "../../core/data.ts";
 import { Rng } from "../../core/rng.ts";
 import type { LineId, UnitId } from "../../core/types.ts";
 import { ART, dragonArt, drawFlight, drawUnit, url } from "../art.ts";
-import type { Color, GL } from "../gl.ts";
+import type { Color, GL, Tex } from "../gl.ts";
 import { View, type Scene } from "../stage.ts";
 import { flame, Fx, rnd } from "./fx.ts";
 
@@ -24,7 +24,7 @@ interface Fig {
 interface Unit { s: Squad; px: number; py: number; f: Fig[]; max: number; last: number }
 interface Corpse { x: number; y: number; u: UnitId; row: number; flip: boolean; t: number; k: number }
 interface Arrow { x0: number; y0: number; x1: number; y1: number; t: number; dur: number; h: number; u: string; seed: number; s: number }
-interface Decal { x: number; y: number; r: number; t: number; line: LineId | null; hot: number; seed: number }
+interface Decal { x: number; y: number; r: number; t: number; line: LineId | null; hot: number; seed: number; /** Deja tizne además de fuego. */ mark: boolean }
 interface Bolt { p: [number, number][]; t: number }
 interface Pop { x: number; y: number; t: number; s: string; c: Color }
 interface Wing { x: number; y: number; z: number; ang: number; sc: number; a0: number; kind: SkillId | null; hx: number; hy: number; dx: number; dy: number; cx: number; cy: number; ph: number; gone: number }
@@ -44,6 +44,30 @@ function figures(s: Squad): number {
 }
 const fireOf = (l: LineId | null): [Color, Color] => (l === "tormenta" ? [[0.75, 0.86, 1], [0.32, 0.4, 1]] : l === "basalto" ? [[1, 0.6, 0.22], [0.7, 0.1, 0.02]] : [[1, 0.74, 0.32], [0.95, 0.2, 0.05]]);
 
+/** Hierba quemada: manchas sueltas con borde roto, tierra que asoma y algo de ceniza. */
+function sootOf(c: CanvasRenderingContext2D): void {
+  let k = 7;
+  const r = (): number => ((k = (k * 16807) % 2147483647) / 2147483647);
+  const dot = (x: number, y: number, s: number, col: string, a: number): void => {
+    const q = c.createRadialGradient(x, y, 0, x, y, s);
+    q.addColorStop(0, `rgba(${col},${a})`);
+    q.addColorStop(0.55, `rgba(${col},${a * 0.6})`);
+    q.addColorStop(1, `rgba(${col},0)`);
+    c.fillStyle = q;
+    c.fillRect(x - s, y - s, s * 2, s * 2);
+  };
+  for (let i = 0; i < 150; i++) {
+    const a = r() * 6.283;
+    const d = 98 * r() ** 0.62;
+    const f = 1 - d / 118;
+    dot(128 + Math.cos(a) * d, 128 + Math.sin(a) * d, 7 + r() * 20 * f, i % 3 ? "44,28,24" : "70,44,30", 0.2 + 0.32 * f);
+  }
+  for (let i = 0; i < 90; i++) {
+    const a = r() * 6.283;
+    const d = 92 * Math.sqrt(r());
+    dot(128 + Math.cos(a) * d, 128 + Math.sin(a) * d, 1.5 + r() * 3, i % 4 ? "24,16,16" : "168,150,140", 0.55);
+  }
+}
 export class BattleScene implements Scene {
   view = new View();
   calm = 60;
@@ -63,6 +87,7 @@ export class BattleScene implements Scene {
   private corpses: Corpse[] = [];
   private arrows: Arrow[] = [];
   private decals: Decal[] = [];
+  private soot: Tex | null = null;
   private bolts: Bolt[] = [];
   private pops: Pop[] = [];
   private rings: { x: number; y: number; r: number; t: number; dur: number; c: Color }[] = [];
@@ -302,7 +327,7 @@ export class BattleScene implements Scene {
         return;
       }
       case "burn": {
-        for (let i = -1; i <= 1; i++) this.decals.push({ x: e.x + e.dx * i * 2.1, y: e.y + e.dy * i * 2.1, r: BREATH_WIDE * 1.05, t: this.t, line: e.line, hot: e.line === "brasa" ? 4.6 : 3.4, seed: rnd(99) });
+        for (let i = -1; i <= 1; i++) this.decals.push({ x: e.x + e.dx * i * 2.1 + (i ? 0 : rnd(-0.5, 0.5)), y: e.y + e.dy * i * 2.1, r: BREATH_WIDE * 1.05, t: this.t, line: e.line, hot: e.line === "brasa" ? 4.6 : 3.4, seed: rnd(99), mark: !i });
         if (this.decals.length > 60) this.decals.splice(0, this.decals.length - 60);
         const [c0, c1] = fireOf(e.line);
         for (let i = 0; i < 38; i++) {
@@ -468,7 +493,11 @@ export class BattleScene implements Scene {
       const age = this.t - d.t;
       const [x, y] = this.at(d.x, d.y);
       const gone = Math.max(0, 1 - Math.max(0, age - 16) / 8);
-      g.draw(g.soft, x, y, d.r * 2.5, d.r * 2.5 * SQ, 0, 0, 1, 1, 0.62 * gone, [0.06, 0.04, 0.05]);
+      // un solo tizne por soplo: si cada llama deja el suyo, se enciman y queda una mancha negra
+      if (d.mark) {
+        this.soot ??= g.make(256, sootOf);
+        g.draw(this.soot, x, y, d.r * 3.1, d.r * 3.1 * SQ, 0, 0, 1, 1, 0.6 * gone * Math.min(1, age * 2.5), null, 0, d.seed);
+      }
       const h = 1 - age / d.hot;
       if (h > 0) {
         const [c0, c1] = fireOf(d.line);
