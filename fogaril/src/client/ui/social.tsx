@@ -1,0 +1,304 @@
+/** Hojas de la gente: Cordadas, charla, clasificación e informes. */
+import { useEffect, useRef, useState } from "preact/hooks";
+import { armyCount, BUILDINGS, LINES, STAGES, stageOf } from "../../core/data.ts";
+import { ROLES, type CorRow, type CorView, type Msg, type RankRow, type Report } from "../../core/net.ts";
+import type { BuildingId } from "../../core/types.ts";
+import { app } from "../app.ts";
+import { snd } from "../audio/sound.ts";
+import { Icon, type IconName } from "./icons.tsx";
+import { ago, Costs, dur, fmt, full, Rows, Sheet, Squad, Sure, Switch, Tell } from "./kit.tsx";
+import { nav, placeAt } from "./nav.ts";
+
+const who = (x: { name: string; tag?: string }): string => `${x.tag ? `[${x.tag}] ` : ""}${x.name}`;
+
+/* --------------------------------------------------------------------- Cordada */
+
+export function Cordada({ tab = 0 }: { tab?: number }) {
+  const s = app.s!;
+  return s.cor ? <Mine tab={tab} id={s.cor.id} /> : <Find tab={tab} />;
+}
+function Find({ tab }: { tab: number }) {
+  const [l, set] = useState<CorRow[] | null>(null);
+  const [name, setName] = useState("");
+  const [tag, setTag] = useState("");
+  useEffect(() => void app.op("cors").then((r) => set(r.cors ?? [])), []);
+  return (
+    <Sheet title="Cordadas" tabs={["Buscar", "Fundar"]} tab={tab} onTab={(i) => nav.open({ k: "cordada", tab: i })}>
+      {tab === 0 ? (
+        <>
+          <p class="nota">Una Cordada es la gente que sube contigo: se ayudan con las obras, se mandan refuerzos y no se atacan.</p>
+          <div class="lista bloque">
+            {l?.map((x) => (
+              <div key={x.id} class="renglon">
+                <span class="sello"><Icon n="cordada" /></span>
+                <span class="crece"><b>{who(x)}</b><small class="linea">{x.n} de 30 · poder {fmt(x.pow)}{x.desc ? ` · ${x.desc}` : ""}</small></span>
+                <button type="button" class="btn rojo chico" onClick={() => void app.op("corJoin", { id: x.id }).then((r) => r.msg && app.toast(r.msg))}>{x.open ? "Entrar" : "Pedir"}</button>
+              </div>
+            ))}
+            {l && !l.length ? <p class="vacio">Todavía no hay ninguna en este mundo. Funda la primera.</p> : null}
+            {l ? null : <p class="vacio">Preguntando en la montaña…</p>}
+          </div>
+        </>
+      ) : (
+        <form class="pila" onSubmit={(e) => { e.preventDefault(); void app.op("corNew", { name, tag }).then((r) => !r.err && (snd.play("victoria"), nav.open({ k: "cordada" }))); }}>
+          <label class="pila"><b>Nombre</b><input class="campo" maxLength={24} value={name} onInput={(e) => setName(e.currentTarget.value)} /></label>
+          <label class="pila"><b>Siglas</b><input class="campo" maxLength={4} placeholder="De 2 a 4 letras" value={tag} onInput={(e) => setTag(e.currentTarget.value.toUpperCase())} /></label>
+          <Costs c={{ com: 5000, mad: 5000 }} have={s0()} />
+          <button type="submit" class="btn rojo ancho" disabled={name.trim().length < 3 || tag.trim().length < 2}>Fundar</button>
+        </form>
+      )}
+    </Sheet>
+  );
+}
+const s0 = () => app.city().bag;
+
+function Mine({ tab, id }: { tab: number; id: string }) {
+  const s = app.s!;
+  const [v, set] = useState<CorView | null>(null);
+  const [open, setOpen] = useState("");
+  const load = (): void => void app.op("cor", {}, true).then((r) => r.cor && set(r.cor));
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 8000);
+    return () => clearInterval(t);
+  }, [id]);
+  const act = (op: string, b: Record<string, unknown> = {}): void => void app.op(op, b).then(load);
+  const role = s.cor!.role;
+  const mineAsks = v?.asks.filter((a) => a.t1 > app.now()) ?? [];
+  const can = mineAsks.filter((a) => a.uid !== s.me.uid && !a.by.includes(s.me.uid));
+  return (
+    <Sheet title={s.cor!.name} lvl={s.cor!.tag} tabs={[["Gente", s.cor!.reqs], ["Ayuda", s.cor!.asks], "Charla"]} tab={tab} onTab={(i) => nav.open({ k: "cordada", tab: i })}
+      foot={tab === 1 ? <button type="button" class="btn verde ancho" disabled={!can.length} onClick={() => void app.op("corHelp").then((r) => { if (r.helped) app.toast(`Echaste ${r.helped === 1 ? "una mano" : `${r.helped} manos`}.`, "gold"); load(); })}><Icon n="mano" s={20} />{can.length ? `Ayudar a ${can.length}` : "Nadie necesita manos ahora"}</button> : undefined}
+    >
+      {tab === 2 ? <Chat ch="c" /> : !v ? <p class="vacio">Un momento…</p> : tab === 1 ? (
+        <div class="lista">
+          {mineAsks.map((a) => (
+            <div key={a.id} class="renglon">
+              <span class="sello"><Icon n="martillo" /></span>
+              <span class="crece"><b>{a.uid === s.me.uid ? "Tu obra" : a.name}</b><small class="linea">{BUILDINGS[a.what as BuildingId]?.name} nivel {a.l} · {a.by.length} de 10 manos</small></span>
+              <span class="num">{dur(a.t1 - app.now())}</span>
+            </div>
+          ))}
+          {mineAsks.length ? null : <p class="vacio">Cuando alguien pida ayuda con una obra, aparece aquí. Ayudar te deja comida y madera.</p>}
+        </div>
+      ) : (
+        <>
+          {v.desc ? <p class="nota">{v.desc}</p> : null}
+          {role >= 1 && v.req.length ? (
+            <div class="bloque lista">
+              <h3>Quieren entrar</h3>
+              {v.req.map((x) => (
+                <div key={x.uid} class="renglon">
+                  <span class="crece"><b>{x.name}</b><small class="linea">Poder {fmt(x.pow)}</small></span>
+                  <button type="button" class="mm" aria-label={`Rechazar a ${x.name}`} onClick={() => act("corAnswer", { uid: x.uid, yes: false })}><Icon n="no" s={18} /></button>
+                  <button type="button" class="mm" aria-label={`Aceptar a ${x.name}`} onClick={() => act("corAnswer", { uid: x.uid, yes: true })}><Icon n="si" s={18} /></button>
+                </div>
+              ))}
+            </div>
+          ) : null}
+          <div class="bloque lista">
+            {[...v.mem].sort((a, b) => b.role - a.role || b.pow - a.pow).map((m) => (
+              <div key={m.uid} class="carta sin">
+                <button type="button" class="renglon" aria-expanded={open === m.uid} onClick={() => setOpen(open === m.uid ? "" : m.uid)}>
+                  <span class={`sello ${m.role === 2 ? "oro" : m.role ? "verde" : ""}`}><Icon n={m.role === 2 ? "estrella" : "persona"} /></span>
+                  <span class="crece"><b>{m.name}</b><small class="linea">{ROLES[m.role]} · {ago(m.seen)}</small></span>
+                  <span class="num">{fmt(m.pow)}</span>
+                </button>
+                {open === m.uid && m.uid !== s.me.uid && role > m.role ? (
+                  <div class="botones bajo">
+                    {role === 2 ? <button type="button" class="btn claro chico" onClick={() => act("corRole", { uid: m.uid, role: m.role ? 0 : 1 })}>{m.role ? "Quitar rango" : "Hacer oficial"}</button> : null}
+                    {role === 2 ? <Sure c="chico" ask="¿Pasar la guía?" go={() => act("corRole", { uid: m.uid, role: 2 })}>Que guíe</Sure> : null}
+                    <Sure c="chico" ask="¿Sacar?" go={() => act("corLeave", { uid: m.uid })}>Sacar</Sure>
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
+          {role === 2 ? <Edit v={v} save={(desc, o) => act("corEdit", { desc, open: o })} /> : null}
+          <div class="bloque"><Sure ask="¿Salir de la Cordada?" go={() => void app.op("corLeave").then(() => nav.open({ k: "cordada" }))}>Salir de la Cordada</Sure></div>
+        </>
+      )}
+    </Sheet>
+  );
+}
+function Edit({ v, save }: { v: CorView; save: (d: string, o: boolean) => void }) {
+  const [d, set] = useState(v.desc);
+  return (
+    <form class="bloque carta pila" onSubmit={(e) => { e.preventDefault(); save(d, v.open); }}>
+      <Switch on={v.open} set={(o) => save(d, o)}>Cualquiera puede entrar</Switch>
+      <div class="escribe">
+        <input class="campo" maxLength={160} placeholder="Qué buscan, a qué hora juegan" value={d} aria-label="Descripción" onInput={(e) => set(e.currentTarget.value)} />
+        <button type="submit" class="mm" aria-label="Guardar descripción"><Icon n="si" s={20} /></button>
+      </div>
+    </form>
+  );
+}
+
+/* ---------------------------------------------------------------------- charla */
+
+export const Charla = () => <Sheet title="Charla del mundo"><Chat ch="w" /></Sheet>;
+function Chat({ ch }: { ch: "w" | "c" }) {
+  const s = app.s!;
+  const [l, set] = useState<Msg[] | null>(null);
+  const [text, setText] = useState("");
+  const [open, setOpen] = useState("");
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let live = true;
+    const load = (): void => void app.op("chat", { ch }, true).then((r) => live && r.chat && set(r.chat));
+    load();
+    const t = setInterval(load, 5000);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [ch]);
+  const last = l?.[l.length - 1]?.id;
+  useEffect(() => end.current?.scrollIntoView({ block: "end" }), [last]);
+  const say = (e: Event): void => {
+    e.preventDefault();
+    const t = text.trim();
+    if (!t) return;
+    setText("");
+    void app.op("say", { ch, text: t }).then((r) => (r.chat ? set(r.chat) : setText(t)));
+  };
+  return (
+    <div class="charla">
+      {l && !l.filter((m) => !s.me.mute.includes(m.uid)).length ? <p class="vacio">Nadie ha dicho nada todavía.</p> : null}
+      {l?.filter((m) => !s.me.mute.includes(m.uid)).map((m) => (
+        <div key={m.id} class={`mensaje ${m.uid === s.me.uid ? "mio" : ""}`} onClick={() => m.uid !== s.me.uid && setOpen(open === m.id ? "" : m.id)}>
+          {m.uid === s.me.uid ? null : <span class="quien">{who(m)}<time>{ago(m.t)}</time></span>}
+          {m.text}
+          {open === m.id ? (
+            <span class="botones bajo">
+              <button type="button" class="btn claro chico" onClick={() => void app.op("flag", { uid: m.uid, text: m.text }).then(() => app.toast("Gracias. Lo vamos a revisar."))}>Reportar</button>
+              <button type="button" class="btn claro chico" onClick={() => void app.op("mute", { uid: m.uid, on: true })}>Silenciar</button>
+            </span>
+          ) : null}
+        </div>
+      ))}
+      <div ref={end} />
+      <form class="escribe pegado" onSubmit={say}>
+        <input class="campo" maxLength={220} placeholder="Escribe algo" value={text} aria-label="Mensaje" onInput={(e) => setText(e.currentTarget.value)} />
+        <button type="submit" class="mm" aria-label="Enviar" disabled={!text.trim()}><Icon n="enviar" s={20} /></button>
+      </form>
+    </div>
+  );
+}
+
+/* --------------------------------------------------------------- clasificación */
+
+export function Rango() {
+  const s = app.s!;
+  const [t, setT] = useState(0);
+  const [v, set] = useState<{ rank: RankRow[]; cors: CorRow[] } | null>(null);
+  useEffect(() => void app.op("rank").then((r) => set({ rank: r.rank ?? [], cors: r.cors ?? [] })), []);
+  const rows = v ? (t ? v.cors.map((x) => ({ id: x.id, name: who(x), val: x.pow, note: `${x.n} personas`, me: x.id === s.cor?.id })) : v.rank.map((x) => ({ id: x.uid, name: who(x), val: x.val, note: `Fortaleza ${x.fort}`, me: x.uid === s.me.uid }))) : [];
+  return (
+    <Sheet title="Clasificación" tabs={["Ciudades", "Cordadas"]} tab={t} onTab={setT}>
+      <div class="lista">
+        {rows.map((x, i) => (
+          <div key={x.id} class={`renglon ${x.me ? "elegido" : ""}`}>
+            <span class={`sello ${i < 3 ? "oro" : ""}`}><b class="num">{i + 1}</b></span>
+            <span class="crece"><b>{x.name}</b><small class="linea">{x.note}</small></span>
+            <b class="num">{fmt(x.val)}</b>
+          </div>
+        ))}
+        {v && !rows.length ? <p class="vacio">Aquí no hay nadie todavía.</p> : null}
+        {v ? null : <p class="vacio">Contando…</p>}
+      </div>
+    </Sheet>
+  );
+}
+
+/* -------------------------------------------------------------------- informes */
+
+const STORY = [
+  "En la pared alguien llevó la cuenta de los días. Se detiene en un número alto y luego dice: “ya no cuento, ya canto”.",
+  "Una mesa puesta para nueve. Los platos siguen limpios. La silla más chica está mirando a la ventana.",
+  "Encontraron un cuaderno de recetas. Todas llevan ajo. La última dice solo: “con lo que haya”.",
+  "Hay una campana sin badajo. Se lo quitaron para que no sonara sola. Tu gente jura que la oyó.",
+  "Bajo el piso, cartas atadas con hilo rojo. Todas empiezan igual: “Yesca, si ves luz, soy yo”.",
+  "Un telar con la pieza a medias. El dibujo es una dragona blanca rodeada de velas. Falta la cara.",
+  "Una escuela. En el pizarrón, una pregunta sin borrar: “¿Qué hace el fuego cuando nadie lo mira?”.",
+  "Encontraron remos en lo alto de una montaña. Nadie quiso hacer la pregunta.",
+  "Una jaula grande abierta desde adentro. En el suelo, escamas color perla, de las que ya no hay.",
+  "Un mapa del valle antes de la Bruma. Hay un camino que baja de la montaña al mar. Alguien lo repasó con el dedo hasta gastarlo.",
+  "Un fogaril pequeño, de juguete. Todavía tiene cera. Tu gente lo dejó encendido al salir.",
+  "La última página del último libro: “No se apagó. Se guardó. Díganle que la estoy esperando abajo”.",
+];
+const ICON: Record<Report["k"], [IconName, string]> = { win: ["espada", "oro"], lose: ["alto", "rojo"], def: ["escudo", "verde"], saqueo: ["alto", "rojo"], halcon: ["halcon", "verde"], marea: ["marea", ""], nacar: ["perla", "verde"], nota: ["info", ""] };
+export const storyOf = (t = ""): string => (t.startsWith("ruina:") ? STORY[Number(t.slice(6)) % STORY.length]! : t === "luz" ? "La torre volvió a encenderse. Desde tu ciudad se ve." : t === "win" || t === "lose" ? "" : t);
+const headOf = (r: Report): string => {
+  const win = r.k === "win" || r.text === "win" || r.k === "def";
+  if (r.k === "halcon") return `Halcón a ${r.title}`;
+  if (r.k === "win" || r.k === "lose") return `${win ? "Victoria" : "Derrota"} en ${r.title}`;
+  if (r.k === "marea") return `${r.title}: ${win ? "resististe" : "no aguantó"}`;
+  if (r.k === "saqueo") return `${r.title} te saqueó`;
+  if (r.k === "def") return `Aguantaste a ${r.title}`;
+  return r.title;
+};
+/** Lo que pasó en una pelea: quién cayó, quién se salva y qué traen. */
+export function Toll({ r }: { r: Report }) {
+  const dead = armyCount(r.dead ?? {});
+  const hurt = armyCount(r.hurt ?? {});
+  return (
+    <div class="pila">
+      {storyOf(r.text) ? <p>{storyOf(r.text)}</p> : null}
+      {r.sent && armyCount(r.sent) ? <div><b>{r.k === "def" || r.k === "saqueo" ? "Llegaron" : "Pelearon"}</b><Squad a={r.sent} dead={r.k === "def" || r.k === "saqueo" ? undefined : r.dead} hurt={r.k === "def" || r.k === "saqueo" ? undefined : r.hurt} /></div> : null}
+      {r.foe && armyCount(r.foe) ? <div><b>Enfrente</b><Squad a={r.foe} dead={r.foeDead} /></div> : null}
+      {dead || hurt ? <Tell n="cruz" c={dead ? "rojo" : ""}>{dead ? `Cayeron ${full(dead)}. ` : ""}{hurt ? `${full(hurt)} llegaron a la Enfermería.` : ""}</Tell> : null}
+      {r.loot && Object.keys(r.loot).length ? <div class="fila entre"><b>{r.k === "saqueo" ? "Se llevaron" : "Botín"}</b><Costs c={r.loot} /></div> : null}
+      <Rows l={[!!r.xp && ["Experiencia", `+${full(r.xp)}`], !!r.dmg && ["Daño a Nácar", full(r.dmg)], r.dragon !== undefined && ["Salud de tu dragona", `${Math.round(r.dragon * 100)}%`]]} />
+    </div>
+  );
+}
+export function Informes({ id }: { id?: string | undefined }) {
+  const [l, set] = useState<Report[] | null>(null);
+  useEffect(() => void app.op("reports").then((r) => set(r.reports ?? [])), [id]);
+  const r = id ? l?.find((x) => x.id === id) : undefined;
+  if (r) {
+    const y = r.spy;
+    return (
+      <Sheet
+        title={headOf(r)}
+        foot={
+          r.replay || r.at ? (
+            <div class="botones">
+              {r.at ? <button type="button" class="btn claro" onClick={() => nav.site(...r.at!)}><Icon n="mapa" s={20} />Ver en el mapa</button> : null}
+              {r.replay ? <button type="button" class="btn rojo" onClick={() => void app.op("replay", { id: r.id }).then((x) => x.cfg && nav.watch(x.cfg, x.orders ?? [], r.title, r.at && r.k !== "marea" ? placeAt(...r.at) : "puerta"))}><Icon n="play" s={20} />Ver la pelea</button> : null}
+            </div>
+          ) : undefined
+        }
+      >
+        <p class="nota chica">{ago(r.t)}</p>
+        {y ? (
+          <div class="pila bloque">
+            {r.text ? <Tell n="ojo">{r.text}</Tell> : null}
+            <div><b>En sus almacenes</b><Costs c={y.bag} /><p class="nota chica">Tiene a salvo {full(y.safe)} de cada uno.</p></div>
+            {y.troops ? <div><b>En casa</b><Squad a={y.troops} /></div> : null}
+            {y.dragon ? <Tell n="dragona">{STAGES[stageOf(y.dragon.lvl)]!.name} de nivel {y.dragon.lvl}{y.dragon.line ? `, ${LINES[y.dragon.line].name.toLowerCase()}` : ""}. {y.dragon.home ? "Está en su nido." : "Anda fuera."}</Tell> : null}
+            {y.b ? <Rows l={(Object.keys(y.b) as BuildingId[]).filter((b) => y.b![b]).map((b) => [BUILDINGS[b].name, `Nivel ${y.b![b]}`])} /> : null}
+          </div>
+        ) : (
+          <div class="bloque"><Toll r={r} /></div>
+        )}
+      </Sheet>
+    );
+  }
+  return (
+    <Sheet title="Informes">
+      <div class="lista">
+        {l?.map((x) => (
+          <button key={x.id} type="button" class="renglon" onClick={() => nav.open({ k: "informes", id: x.id }, true)}>
+            <span class={`sello ${x.k === "marea" ? (x.text === "win" ? "oro" : "rojo") : ICON[x.k][1]}`}><Icon n={ICON[x.k][0]} /></span>
+            <span class="crece"><b>{headOf(x)}</b><small class="linea">{ago(x.t)}{x.loot ? ` · botín ${fmt(Object.values(x.loot).reduce((a, b) => a + (b ?? 0), 0))}` : ""}</small></span>
+            {x.seen ? null : <span class="aviso num quieto">!</span>}
+          </button>
+        ))}
+        {l && !l.length ? <p class="vacio">Todavía no hay nada que contar.</p> : null}
+        {l ? null : <p class="vacio">Abriendo el libro…</p>}
+      </div>
+    </Sheet>
+  );
+}

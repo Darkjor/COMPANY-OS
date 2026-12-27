@@ -1,0 +1,55 @@
+/* Lo que agregan las pantallas al estilo base (estilo.css). */
+.titulo { font: 700 24px/1 var(--titulo); }
+.chica { font-size: 13.5px; }
+.linea { display: block; }
+.malo { color: var(--mal); }
+.portada .malo { margin-top: 12px; color: #ffb3a6; font-weight: 600; }
+.izquierda { text-align: left; }
+.elegido { background: #fff; box-shadow: 0 0 0 2px var(--cochinilla); }
+.rotulo { width: 70px; font-weight: 600; }
+.copiable { user-select: all; -webkit-user-select: all; }
+.aviso.quieto { position: static; box-shadow: none; }
+.co-com { color: #d99a2b; } .co-mad { color: #a86a3c; } .co-pie { color: #8d8296; } .co-hie { color: #6d8299; } .co-asc { color: #f0762c; }
+.yesca { position: fixed; z-index: 26; left: 50%; bottom: calc(var(--abajo) + 104px); transform: translateX(-50%); width: min(94vw, 460px); display: flex; gap: 13px; padding: 15px 16px; color: var(--tinta); background: linear-gradient(var(--bruma), var(--bruma2)); border-radius: 8px 28px 8px 28px; box-shadow: 0 12px 40px rgb(0 0 0 / .5), inset 0 1.5px 0 #fff; animation: aparece .2s; }
+.yesca .cara, .yesca img { width: 74px; height: 92px; flex: none; border-radius: 4px 18px; object-fit: cover; }
+.yesca .cara { display: grid; place-items: center; background: var(--basalto); color: var(--azafran2); }
+.yesca h3 { font: 700 24px/1 var(--titulo); margin-bottom: 5px; }
+.yesca .regalo { margin: 9px 0 11px; font-size: 14px; }
+.huevo { display: grid; place-items: center; color: #ff9d3c; }
+.huevo-foto { display: grid; place-items: center; color: #ff9d3c; background: radial-gradient(circle at 50% 55%, #6b2c1c, #120d16 68%) !important; }
+.huevo-foto > .ic { animation: late 2.2s ease-in-out infinite; filter: drop-shadow(0 0 26px #ff7a2a); }
+@keyframes late { 50% { transform: scale(1.06); } }
+.baja span em.cura { color: #8fe0a0; }
+.gana { position: fixed; z-index: 58; left: 50%; top: 40%; transform: translate(-50%, -50%); padding: 14px 22px; border-radius: 8px 24px; background: rgb(27 21 32 / .92); color: #fff; font-size: 19px; box-shadow: 0 10px 40px rgb(0 0 0 / .5), inset 0 0 0 1.5px var(--azafran); pointer-events: none; animation: gana 2.6s forwards; }
+@keyframes gana { 0% { opacity: 0; transform: translate(-50%, -20%) scale(.9); } 12%, 70% { opacity: 1; transform: translate(-50%, -50%); } 100% { opacity: 0; transform: translate(-50%, -110%); } }
+.espera { position: fixed; z-index: 24; left: 50%; transform: translateX(-50%); bottom: calc(var(--abajo) + 104px); width: min(94vw, 440px); padding: 13px 15px; display: grid; gap: 10px; color: #32210a; background: linear-gradient(#f8cf6d, #e2a32a); border-radius: 8px 24px; box-shadow: 0 10px 34px rgb(0 0 0 / .5); }
+.fichas { display: flex; gap: 6px; margin-top: 10px; overflow-x: auto; scrollbar-width: none; }
+.fichas button { min-width: 40px; height: 38px; padding: 0 12px; flex: none; border-radius: 3px 10px; background: var(--papel); box-shadow: inset 0 0 0 1.5px var(--bruma3); font-weight: 650; color: var(--tinta2); }
+.fichas button.on { background: var(--basalto); color: #fff; box-shadow: none; }
+.escoge { display: grid; grid-template-columns: 58px 1fr; gap: 11px; align-items: center; }
+.escoge .desliza { grid-template-columns: 38px 1fr 38px 70px; gap: 6px; }
+.escoge .mm { width: 38px; height: 40px; }
+.escoge .desliza input[type=text] { min-height: 40px; }
+.mini-dragona { width: 58px; height: 58px; flex: none; border-radius: 4px 16px; background: #120d16 center/cover; }
+.interruptor small { font-weight: 450; color: var(--tinta2); font-size: 13px; }
+.carta.sin { padding: 0; }
+.carta.sin .renglon { box-shadow: none; background: none; }
+.botones.bajo { padding: 4px 10px 10px; flex-wrap: wrap; }
+.botones.bajo > * { flex: 1 0 auto; }
+.pegado { position: sticky; bottom: 0; padding: 8px 0 0; }
+.controles .redondo { width: 48px; height: 48px; }
+.controles .activo { background: linear-gradient(#f5c04f, #d38a13); color: #32210a; }
+.controles .peligro { background: linear-gradient(#d03350, #9c1730); }
+.controles small { font-weight: 700; font-size: 13px; }
+.poder.guia { animation: none; }
+.sinluz { position: fixed; inset: 0; display: grid; place-content: center; padding: 28px; text-align: center; gap: 12px; }
+@media (max-width: 420px) {
+  .mando { gap: 6px; }
+  .poder { width: 70px; height: 76px; }
+  .poderes { gap: 4px; }
+  .controles .redondo { width: 42px; height: 42px; }
+}
+@media (min-width: 860px) {
+  .yesca, .espera { bottom: 124px; }
+  .con-hoja .yesca, .con-hoja .espera { left: calc((100vw - 446px) / 2); }
+}
