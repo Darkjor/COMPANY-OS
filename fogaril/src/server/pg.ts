@@ -2,11 +2,42 @@
 import type { Find, Row, Store, Tx } from "./store.ts";
 
 interface Sql {
-  (s: TemplateStringsArray, ...v: unknown[]): Promise<Record<string, unknown>[]>;
   unsafe(q: string, v?: unknown[]): Promise<Record<string, unknown>[]>;
   begin<T>(fn: (t: Sql) => Promise<T>): Promise<T>;
+  begin<T>(how: string, fn: (t: Sql) => Promise<T>): Promise<T>;
 }
 const row = <T>(x: Record<string, unknown>): Row<T> => ({ id: x.id as string, w: x.w as string, a: x.a as string, b: x.b as string, n: Number(x.n), d: (typeof x.d === "string" ? JSON.parse(x.d) : x.d) as T });
+const COLS = "id, w, a, b, n, d";
+const PUT = "insert into fogaril.docs (k, id, w, a, b, n, d) values ($1, $2, $3, $4, $5, $6, $7::text::jsonb) on conflict (k, id) do update set w = excluded.w, a = excluded.a, b = excluded.b, n = excluded.n, d = excluded.d";
+const all = <T>(k: string, r: Row<T>): unknown[] => [k, r.id, r.w, r.a, r.b, Math.round(r.n), JSON.stringify(r.d)];
+
+/** Las consultas que se piden juntas (Promise.all) viajan juntas: con la base lejos, eso es lo que más tiempo ahorra. */
+const over = (q: Sql): Tx => ({
+  get: async <U>(k: string, id: string) => {
+    const r = await q.unsafe(`select ${COLS} from fogaril.docs where k = $1 and id = $2`, [k, id]);
+    return r[0] ? row<U>(r[0]) : null;
+  },
+  put: async (k, r) => void (await q.unsafe(PUT, all(k, r))),
+  del: async (k, id) => void (await q.unsafe("delete from fogaril.docs where k = $1 and id = $2", [k, id])),
+  claim: async (k, r) => (await q.unsafe(`${PUT} where fogaril.docs.a = excluded.a returning id`, all(k, r))).length > 0,
+  find: async <U>(k: string, f: Find) => {
+    const v: unknown[] = [k];
+    let where = "k = $1";
+    const add = (s: string, x: unknown): void => {
+      v.push(x);
+      where += ` and ${s.replace("?", `$${v.length}`)}`;
+    };
+    if (f.w !== undefined) add("w = ?", f.w);
+    if (Array.isArray(f.a)) add("a = any(?::text[])", f.a);
+    else if (f.a !== undefined) add("a = ?", f.a);
+    if (f.b !== undefined) add("b = ?", f.b);
+    if (f.min !== undefined) add("n >= ?", Math.round(f.min));
+    if (f.max !== undefined) add("n <= ?", Math.round(f.max));
+    v.push(f.limit ?? 500);
+    const r = await q.unsafe(`select ${COLS} from fogaril.docs where ${where} order by n ${f.desc ? "desc" : "asc"}, id limit $${v.length}`, v);
+    return r.map((x) => row<U>(x));
+  },
+});
 
 export class PgStore implements Store {
   private sql: Sql;
@@ -15,40 +46,14 @@ export class PgStore implements Store {
   }
   async tx<T>(lock: string, fn: (t: Tx) => Promise<T>): Promise<T> {
     return this.sql.begin(async (q) => {
-      await q.unsafe("select pg_advisory_xact_lock(hashtextextended($1, 77))", [lock]);
-      const t: Tx = {
-        get: async <U>(k: string, id: string) => {
-          const r = await q.unsafe("select id, w, a, b, n, d from fogaril.docs where k = $1 and id = $2", [k, id]);
-          return r[0] ? row<U>(r[0]) : null;
-        },
-        put: async (k, r) => {
-          await q.unsafe(
-            "insert into fogaril.docs (k, id, w, a, b, n, d) values ($1, $2, $3, $4, $5, $6, $7::text::jsonb) on conflict (k, id) do update set w = excluded.w, a = excluded.a, b = excluded.b, n = excluded.n, d = excluded.d",
-            [k, r.id, r.w, r.a, r.b, Math.round(r.n), JSON.stringify(r.d)],
-          );
-        },
-        del: async (k, id) => {
-          await q.unsafe("delete from fogaril.docs where k = $1 and id = $2", [k, id]);
-        },
-        find: async <U>(k: string, f: Find) => {
-          const v: unknown[] = [k];
-          let where = "k = $1";
-          const add = (s: string, x: unknown): void => {
-            v.push(x);
-            where += ` and ${s.replace("?", `$${v.length}`)}`;
-          };
-          if (f.w !== undefined) add("w = ?", f.w);
-          if (Array.isArray(f.a)) add("a = any(?::text[])", f.a);
-          else if (f.a !== undefined) add("a = ?", f.a);
-          if (f.b !== undefined) add("b = ?", f.b);
-          if (f.min !== undefined) add("n >= ?", Math.round(f.min));
-          if (f.max !== undefined) add("n <= ?", Math.round(f.max));
-          v.push(f.limit ?? 500);
-          const r = await q.unsafe(`select id, w, a, b, n, d from fogaril.docs where ${where} order by n ${f.desc ? "desc" : "asc"}, id limit $${v.length}`, v);
-          return r.map((x) => row<U>(x));
-        },
-      };
-      return fn(t);
+      // el candado sale primero y no se espera: Postgres atiende en orden, así que lo que sigue ya se lee con el turno ganado
+      const turn = q.unsafe("select pg_advisory_xact_lock(hashtextextended($1, 77))", [lock]).then(() => undefined);
+      const [v] = await Promise.all([fn(over(q)), turn]);
+      return v;
     });
+  }
+  /** Una foto de la base en un instante: no espera al candado ni estorba a quien escribe. */
+  async look<T>(_lock: string, fn: (t: Tx) => Promise<T>): Promise<T> {
+    return this.sql.begin("isolation level repeatable read read only", (q) => fn(over(q)));
   }
 }

@@ -14,6 +14,8 @@ create table if not exists fogaril.docs (
   primary key (k, id)
 );
 create index if not exists docs_mundo on fogaril.docs (k, w, n);
-create index if not exists docs_a on fogaril.docs (k, a, n);
-create index if not exists docs_b on fogaril.docs (k, b, n);
+create index if not exists docs_a on fogaril.docs (k, w, a, n);
+create index if not exists docs_b on fogaril.docs (k, w, b, n);
+-- casi todo son cambios sobre lo mismo: se deja aire en cada página y se limpia seguido
+alter table fogaril.docs set (fillfactor = 85, autovacuum_vacuum_scale_factor = 0.05, autovacuum_analyze_scale_factor = 0.05);
 alter table fogaril.docs enable row level security;

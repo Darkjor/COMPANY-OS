@@ -262,6 +262,7 @@ button.renglon:hover { background: #fff; }
 .consejo { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--abajo) + 172px); width: max-content; max-width: min(92vw, 420px); padding: 10px 16px; border-radius: var(--escama); background: rgb(27 21 32 / .88); font-weight: 600; text-align: center; box-shadow: inset 0 0 0 1px rgb(255 208 106 / .5); pointer-events: none; }
 .lema { font: 700 clamp(46px, 13vw, 92px)/.95 var(--titulo); text-align: center; text-shadow: 0 4px 24px rgb(0 0 0 / .7); }
 .final { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: 14px; padding: 20px; background: rgb(18 12 22 / .66); animation: aparece .4s; overflow-y: auto; }
+.final > p { text-align: center; text-wrap: balance; }
 .final .cuadro { animation: sube .35s .12s backwards; }
 .bajas { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 7px; }
 .baja { position: relative; aspect-ratio: 4 / 5; border-radius: 3px 11px; background: #2a2131 center/cover; overflow: hidden; color: #fff; display: grid; place-items: center; }
@@ -353,7 +354,14 @@ button.renglon:hover { background: #fff; }
   .abajo .centro { margin-top: -10px; width: 64px; height: 70px; }
   .con-hoja .abajo { right: min(430px, 58vw); }
   .poder { width: 70px; height: 74px; }
-  .consejo { bottom: 118px; }
+  .consejo { bottom: 130px; }
+  /* el resultado de una pelea: el título a un lado y la cuenta al otro, con el botón siempre a la vista */
+  .lema { font-size: clamp(38px, 18vh, 70px); }
+  .final { padding: 10px calc(var(--der) + 14px) 10px calc(var(--izq) + 14px); }
+  .final:has(> .cuadro) { grid-template-columns: auto minmax(0, 430px); justify-content: center; align-items: center; column-gap: 34px; }
+  .final > .cuadro { max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); overflow-y: auto; }
+  .final > .cuadro .dentro { padding: 14px 16px; gap: 11px; }
+  .final > .cuadro .dentro > .btn { position: sticky; bottom: 0; }
   /* las celebraciones, con la imagen a un lado: de otro modo el botón queda abajo de la pantalla */
   .velo { padding: 10px calc(var(--der) + 10px) 10px calc(var(--izq) + 10px); }
   .velo > .cuadro { width: min(100%, 700px); display: grid; grid-template-columns: 42% 1fr; }
@@ -366,11 +374,9 @@ button.renglon:hover { background: #fff; }
   .portada .lead { grid-area: 3 / 1; margin: 2px 0 0; font-size: 15.5px; }
   .portada .menu { grid-area: 1 / 2 / 5 / 3; }
   .portada .legal { grid-area: 4 / 1; align-self: end; margin: 0; }
-  .portada .malo { grid-area: 1 / 1; margin: 0; }
   /* la hoja toca el borde de arriba: el dibujo del edificio ya no puede asomarse */
   .hoja .cabeza .dibujo { left: 8px; bottom: 2px; width: 84px; height: 52px; }
   .hoja .cabeza.con h2 { padding-left: 88px; }
-  .gana { top: 74px; font-size: 16px; padding: 9px 16px; }
   .tostadas { top: calc(var(--arriba) + 84px); }
   .linea2 .encargo { max-width: 40vw; }
 }

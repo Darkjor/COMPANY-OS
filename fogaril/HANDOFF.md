@@ -11,6 +11,8 @@ Actualizado el 27 de diciembre de 2026.
 - Pruebas en verde con `npm run revisa`; las del servidor también corren sobre Postgres 16 con `DATABASE_URL`.
 - `npm run navegador` juega la primera sesión en Chromium de verdad (teléfono, teléfono acostado, tableta y computadora) hasta ganar la primera batalla, y recorre todas las hojas y el mapa. Truena si hay un error en consola, un botón tapado o fuera de la pantalla, o un texto cortado. Córrelo antes de publicar: las pruebas normales usan un lienzo de mentiras y no ven lo que se dibuja.
 
+- `npm run carga` mete a cien personas simuladas (o las que pidas) a construir, pelear y charlar en el mismo servidor, y luego `tools/cuentas.ts` revisa que no falte ni sobre un soldado. Esa misma revisión corre después de cada prueba de `servidor.check.ts`. Con 200 personas a ritmo normal sobre Postgres, la mitad de las respuestas sale en 7 ms o menos; un mundo lleno aguantó 293 peticiones por segundo y en la vida real pide unas 13.
+
 ## Qué falta
 
 1. **Medir en teléfonos de verdad.** Las pantallas ya se revisaron en Chromium a 390×844, 844×390, 820×1180 y 1440×900. Falta un teléfono modesto en la mano y Safari.
@@ -39,6 +41,11 @@ Actualizado el 27 de diciembre de 2026.
 
 ## Cambios recientes
 
+- Lo que solo mira (`sync`, mapa, charla, tablas) ya no hace fila por el candado del mundo: se contesta con una foto fija de la base (`Store.look`). Si al mirar algo ya venció, entonces sí pide turno. Las consultas de una petición viajan juntas.
+- Cada mundo recibe 180 personas; al llenarse se abre otro solo. Antes se daba por lleno a las 200, pero solo cabían 198 y las siguientes recibían un error.
+- Si se pierde la respuesta de una tanda de órdenes o de una batalla, insistir ya no la repite ni deja la pantalla trabada: devuelve lo que pasó.
+- Los nombres se apartan de forma única entre mundos (`Tx.claim`). El freno por exceso va por llave y por red, no por el número público de cada quien.
+- Reportar un mensaje guarda lo que se dijo de verdad, y tres reportes de gente distinta lo quitan. `tools/modera.ts` para lo demás. Hoja «Privacidad y reglas» en la portada (enlazable con `#privacidad`) y en Ajustes.
 - En las batallas contra gente, la tela del rival sale en cardenillo y azul (el tinte vive en el sombreador de `gl.ts`, parámetro `dye`). Con el muro en pie, la tropa se amontona a su lado y ya no lo atraviesa.
 - En pantallas anchas la batalla de la puerta corre de izquierda a derecha, con su propio campo (`campo/puerta_l`). Cualquier campo puede tener su versión `_l`.
 - Teléfono acostado: portada en dos columnas, hojas a la derecha y avisos que no tapan el texto. Lo decide `roomy()` en `stage.ts`, no solo el ancho.

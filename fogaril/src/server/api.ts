@@ -2,10 +2,9 @@
 import { cleanOrders } from "../core/battle.ts";
 import { applyCity } from "../core/city.ts";
 import { GameError, fail, type CityCmd, type CityEvent, type FormId } from "../core/types.ts";
-import { Game, newId, newWorld, type CityDoc, type World } from "./game.ts";
+import { FullError, Game, newId, newWorld, worldRow, type CityDoc, type World } from "./game.ts";
 import type { Store, Tx } from "./store.ts";
 
-export const WORLD_POP = 200;
 export interface Env {
   store: Store;
   now?: () => number;
@@ -59,12 +58,13 @@ function limit(id: string, max: number, per: number, now: number): void {
 }
 
 async function pickWorld(t: Tx, now: number): Promise<string> {
-  const all = await t.find<World>("wld", { limit: 200 });
-  const free = all.filter((x) => x.d.pop < WORLD_POP).sort((a, b) => a.d.born - b.d.born)[0];
-  if (free) return free.id;
-  const id = `m${all.length + 1}`;
-  const W = newWorld(id, new DataView(bytes(4).buffer).getUint32(0) >>> 1, now);
-  await t.put<World>("wld", { id, w: "", a: "", b: "", n: 0, d: W });
+  // primero se llena el que más gente tiene: un mundo con vecinos es más divertido que dos a medias
+  const free = await t.find<World>("wld", { w: "", a: "abierto", desc: true, limit: 1 });
+  if (free[0]) return free[0].id;
+  const n = ((await t.get("cfg", "mundos"))?.n ?? 0) + 1;
+  const id = `m${n}`;
+  await t.put("cfg", { id: "mundos", w: "", a: "", b: "", n, d: {} });
+  await t.put<World>("wld", worldRow(newWorld(id, new DataView(bytes(4).buffer).getUint32(0) >>> 1, now)));
   return id;
 }
 async function giveToken(t: Tx, A: Account, now: number): Promise<string> {
@@ -74,17 +74,27 @@ async function giveToken(t: Tx, A: Account, now: number): Promise<string> {
 }
 
 async function guest(env: Env, now: number): Promise<object> {
-  const w = await env.store.tx("cuentas", (t) => pickWorld(t, now));
+  for (let i = 0; ; i++) {
+    const w = await env.store.tx("cuentas", (t) => pickWorld(t, now));
+    try {
+      return await arrive(env, w, now);
+    } catch (e) {
+      // se llenó entre que se eligió y se llegó: al siguiente
+      if (!(e instanceof FullError) || i > 3) throw e;
+    }
+  }
+}
+async function arrive(env: Env, w: string, now: number): Promise<object> {
   const uid = newId();
   return env.store.tx(`mundo:${w}`, async (t) => {
     const g = await Game.open(t, w, now);
     let name = "";
     for (let i = 0; i < 20 && !name; i++) {
       const n = `Guarda ${1000 + (new DataView(bytes(4).buffer).getUint32(0) % 90_000)}`;
-      if (!(await t.get("nam", n.toLowerCase()))) name = n;
+      if (await t.claim("nam", { id: n.toLowerCase(), w: "", a: uid, b: "", n: now, d: {} })) name = n;
     }
+    if (!name) fail("No encontramos lugar. Inténtalo otra vez.");
     const A: Account = { uid, name, w, born: now };
-    await t.put("nam", { id: name.toLowerCase(), w: "", a: uid, b: "", n: now, d: {} });
     await t.put<Account>("acc", { id: uid, w: "", a: "", b: w, n: now, d: A });
     const d = await g.found(uid, name, true);
     if (env.local) for (let i = 0; i < 7; i++) await g.foundBot();
@@ -106,7 +116,7 @@ async function login(env: Env, b: Body, now: number, byRescue: boolean): Promise
     if (byRescue) {
       if (str(b.pass).length < 6) fail("La contraseña necesita al menos 6 caracteres.");
       A.d.pass = await slow(str(b.pass), A.d.salt!);
-      for (const x of await t.find("tok", { a: A.id, limit: 500 })) await t.del("tok", x.id);
+      for (const x of await t.find("tok", { w: "", a: A.id, limit: 500 })) await t.del("tok", x.id);
       await t.put("acc", A);
     }
     return { k: await giveToken(t, A.d, now) };
@@ -129,24 +139,33 @@ export async function handle(env: Env, raw: unknown, ip = ""): Promise<object> {
     const k = str(b.k);
     const [w = "", uid = ""] = k.split(".");
     if (!/^m\d+$/.test(w) || !uid || k.length > 200) throw new AuthError();
-    limit(`u:${uid}`, 240, 60_000, now);
     const id = await sha(k);
-    return await env.store.tx(`mundo:${w}`, async (t) => {
-      const T = await t.get("tok", id);
-      if (!T || T.a !== uid) throw new AuthError();
-      if (now - T.n > 6 * 3_600_000) await t.put("tok", { ...T, n: now });
-      const g = await Game.open(t, w, now);
-      await g.settle();
-      const d = await g.city(uid);
-      if (!d) throw new AuthError();
-      if (now - d.seen > 60_000) {
-        d.seen = now;
-        g.mark(d);
-      }
+    // el freno va por llave y por red, nunca por el uid: ese es público y cualquiera podría gastarle el suyo a otra persona
+    if (!env.local) limit(`ip:${ip}`, 1500, 60_000, now);
+    limit(`llave:${id}`, 240, 60_000, now);
+    const answer = async (g: Game, d: CityDoc): Promise<object> => {
       const out = await run(g, d, op, b, id);
       if (!("bye" in out) && !("noState" in out)) (out as { state?: unknown }).state = await g.state(d);
       delete (out as { noState?: unknown }).noState;
-      await g.flush();
+      return out;
+    };
+    // lo que solo mira no hace fila. Si al mirar resulta que algo ya venció, entonces sí se pide el turno del mundo
+    if (LOOKS.has(op)) {
+      const out = await env.store.look(`mundo:${w}`, async (t) => {
+        const x = await Game.enter(t, w, uid, id, now);
+        if (!x) throw new AuthError();
+        return x.late && op === "sync" ? null : answer(x.g, x.d);
+      });
+      if (out) return out;
+    }
+    return await env.store.tx(`mundo:${w}`, async (t) => {
+      const x = await Game.enter(t, w, uid, id, now);
+      if (!x) throw new AuthError();
+      if (now - x.tok.n > 6 * 3_600_000) await t.put("tok", { ...x.tok, n: now });
+      await x.g.settle();
+      await x.g.here(x.d);
+      const out = await answer(x.g, x.d);
+      await x.g.flush();
       return out;
     });
   } catch (e) {
@@ -157,6 +176,8 @@ export async function handle(env: Env, raw: unknown, ip = ""): Promise<object> {
   }
 }
 
+/** Lo que no cambia nada: se contesta con una foto, sin esperar turno. */
+const LOOKS = new Set(["sync", "map", "spied", "replay", "chat", "rank", "cors", "cor"]);
 async function run(g: Game, d: CityDoc, op: string, b: Body, tok: string): Promise<object> {
   const form = str(b.form) as FormId;
   switch (op) {
@@ -166,6 +187,10 @@ async function run(g: Game, d: CityDoc, op: string, b: Body, tok: string): Promi
       const l = (Array.isArray(b.l) ? b.l : [b.cmd]).slice(0, 12) as CityCmd[];
       const ev: CityEvent[] = [];
       let err = "";
+      // la misma tanda otra vez: la primera sí llegó y lo que se perdió fue la respuesta
+      const i = str(b.i).slice(0, 24);
+      if (i && d.did?.includes(i)) return { ev };
+      if (i) d.did = [...(d.did ?? []), i].slice(-6);
       for (const c of l) {
         if (!c || typeof c !== "object") continue;
         if (d.busy > g.now && (c.t === "dismiss" || c.t === "hide")) fail("Termina primero la batalla que tienes en curso.");
@@ -211,7 +236,8 @@ async function run(g: Game, d: CityDoc, op: string, b: Body, tok: string): Promi
       return { noState: true, chat: await g.chat(d, b.ch === "c" ? "c" : "w") };
     }
     case "flag":
-      await g.t.put("mod", { id: newId(), w: g.W.id, a: str(b.uid).slice(0, 40), b: d.uid, n: g.now, d: { text: line(b.text, 300) } });
+      limit(`reporte:${d.uid}`, 20, 3_600_000, g.now);
+      await g.flag(d, str(b.id).slice(0, 40));
       return {};
     case "mute": {
       const x = str(b.uid).slice(0, 40);
@@ -250,25 +276,9 @@ async function run(g: Game, d: CityDoc, op: string, b: Body, tok: string): Promi
       return {};
     case "corHelp":
       return { helped: await g.corHelp(d) };
-    case "name": {
-      const n = goodName(b.name);
-      const t = g.t;
-      if (n.toLowerCase() !== d.name.toLowerCase()) {
-        const had = await t.get("nam", n.toLowerCase());
-        if (had && had.a !== d.uid) fail("Ese nombre ya lo tiene alguien.");
-        await t.del("nam", d.name.toLowerCase());
-        await t.put("nam", { id: n.toLowerCase(), w: "", a: d.uid, b: "", n: g.now, d: {} });
-      }
-      const A = await t.get<Account>("acc", d.uid);
-      if (A) {
-        A.d.name = n;
-        await t.put("acc", A);
-      }
-      d.name = n;
-      g.mark(d);
-      await g.renamed(d);
+    case "name":
+      await rename(g, d, b.name);
       return {};
-    }
     case "protect": {
       const p = str(b.pass);
       if (p.length < 6 || p.length > 100) fail("La contraseña necesita al menos 6 caracteres.");
@@ -286,16 +296,36 @@ async function run(g: Game, d: CityDoc, op: string, b: Body, tok: string): Promi
     case "logout":
       await g.t.del("tok", tok);
       return { bye: true };
-    case "erase": {
-      for (const x of await g.t.find("tok", { a: d.uid, limit: 500 })) await g.t.del("tok", x.id);
-      await g.t.del("nam", d.name.toLowerCase());
-      await g.t.del("acc", d.uid);
-      await g.wipe(d);
+    case "erase":
+      await erase(g, d);
       return { bye: true };
-    }
     default:
       return fail("Orden desconocida.");
   }
+}
+
+export async function rename(g: Game, d: CityDoc, name: unknown): Promise<void> {
+  const n = goodName(name);
+  const t = g.t;
+  if (n.toLowerCase() !== d.name.toLowerCase()) {
+    if (!(await t.claim("nam", { id: n.toLowerCase(), w: "", a: d.uid, b: "", n: g.now, d: {} }))) fail("Ese nombre ya lo tiene alguien.");
+    await t.del("nam", d.name.toLowerCase());
+  }
+  const A = await t.get<Account>("acc", d.uid);
+  if (A) {
+    A.d.name = n;
+    await t.put("acc", A);
+  }
+  d.name = n;
+  g.mark(d);
+  await g.renamed(d);
+}
+/** Borra la cuenta, sus sesiones y su ciudad. */
+export async function erase(g: Game, d: CityDoc): Promise<void> {
+  for (const x of await g.t.find("tok", { w: "", a: d.uid, limit: 500 })) await g.t.del("tok", x.id);
+  await g.t.del("nam", d.name.toLowerCase());
+  await g.t.del("acc", d.uid);
+  await g.wipe(d);
 }
 
 /* --------------------------------------------------------------------- HTTP */

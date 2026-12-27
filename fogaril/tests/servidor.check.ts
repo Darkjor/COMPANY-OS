@@ -1,14 +1,16 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Battle } from "../src/core/battle.ts";
 import { HOUR, MIN } from "../src/core/data.ts";
 import { dist } from "../src/core/hex.ts";
 import type { MapView, Report, State, Ticket } from "../src/core/net.ts";
 import type { City, CityCmd } from "../src/core/types.ts";
-import { siteAt, sitesIn } from "../src/core/world.ts";
-import { handle, soften, type Env } from "../src/server/api.ts";
-import type { CityDoc } from "../src/server/game.ts";
+import { siteAt, sitesIn, WORLD_MAX } from "../src/core/world.ts";
+import { handle, soften, type Env, rename } from "../src/server/api.ts";
+import type { CityDoc, World } from "../src/server/game.ts";
 import { PgStore } from "../src/server/pg.ts";
 import { MemStore, type Store } from "../src/server/store.ts";
+import { cuentas } from "../tools/cuentas.ts";
+import { con, reportados } from "../tools/modera.ts";
 
 /* Con DATABASE_URL las mismas pruebas corren sobre Postgres de verdad (una base solo para pruebas: se vacía en cada una). */
 const PG = process.env.DATABASE_URL ?? "";
@@ -57,6 +59,10 @@ class Player {
     return (await this.do("reports")).reports[0]!;
   }
 }
+// después de cada prueba, el mundo entero tiene que cuadrar
+afterEach(async () => {
+  for (const w of await store.tx("cuentas", (t) => t.find("wld", {}))) expect((await cuentas(store, w.id)).mal).toEqual([]);
+});
 const play = (t: Ticket): unknown[] => {
   const b = new Battle(t.cfg, false);
   while (!b.over) {
@@ -170,7 +176,11 @@ describe("campamentos", () => {
     const r = (await p.do("fight", { id, orders })) as R & { win: boolean; report: Report };
     expect(r.win).toBe(live.win === 0);
     expect((r.report.sent!.arquero ?? 0) - (r.report.dead!.arquero ?? 0)).toBe(live.survivors(0).arquero);
-    expect((await p.do("fight", { id, orders })).err).toMatch(/ya terminó/);
+    // si la respuesta se perdió y el teléfono insiste, recibe el mismo resultado y nada se cuenta dos veces
+    const again = (await p.do("fight", { id, orders: [] })) as R & { win: boolean; report: Report };
+    expect([again.win, again.report.id, again.report.dead]).toEqual([r.win, r.report.id, r.report.dead]);
+    expect((await p.do("reports")).reports).toHaveLength(1);
+    expect((await p.do("fight", { id: "otra", orders })).err).toMatch(/ya terminó/);
     const rp = (await p.do("replay", { id: r.report.id })) as unknown as { orders: unknown[]; cfg: unknown };
     expect(rp.orders.length).toBeGreaterThan(0);
     now += 5 * MIN;
@@ -382,11 +392,120 @@ describe("charla", () => {
   it("la tabla ordena por poder y no cuenta ciudades automáticas", async () => {
     const l = await Promise.all(Array.from({ length: 6 }, () => new Player().join()));
     await l[3]!.cheat((c) => (c.b.fortaleza = 9));
-    await l[3]!.do("sync");
-    now += 2 * MIN;
+    // el poder de la tabla se guarda cuando la ciudad cambia o cada pocos minutos
+    now += 4 * MIN;
     await l[3]!.do("sync");
     const r = (await l[0]!.do("rank")).rank as { uid: string; name: string }[];
     expect(r[0]!.uid).toBe(l[3]!.s.me.uid);
     expect(r.length).toBe(6);
+  });
+  it("con tres reportes de gente que juega, el mensaje se quita y su autor descansa una hora", async () => {
+    const [mal, a, b, c, nuevo] = await Promise.all(Array.from({ length: 5 }, () => new Player().join()));
+    for (const p of [a!, b!, c!]) await p.cheat((x) => (x.b.fortaleza = 3));
+    const id = ((await mal!.do("say", { ch: "w", text: "algo muy feo" })) as unknown as { chat: { id: string }[] }).chat[0]!.id;
+    expect((await mal!.do("flag", { id })).err).toMatch(/es tuyo/);
+    // repetir el reporte o hacerlo con una cuenta recién creada no cuenta
+    for (const p of [a!, a!, a!, b!, nuevo!]) expect((await p.do("flag", { id, text: "invento lo que dijo" })).err).toBeUndefined();
+    expect((await a!.do("chat", { ch: "w" })).chat).toHaveLength(1);
+    now += 5_000;
+    await c!.do("flag", { id });
+    expect((await a!.do("chat", { ch: "w" })).chat).toHaveLength(0);
+    expect((await mal!.do("say", { ch: "w", text: "ya no" })).err).toMatch(/No puedes escribir/);
+    now += HOUR + MIN;
+    expect((await mal!.do("say", { ch: "w", text: "perdón" })).err).toBeUndefined();
+    const saved = await store.tx("mira", (t) => t.find<{ text: string }>("mod", { w: "m1", b: id }));
+    expect(saved.map((x) => x.d.text)).toEqual(Array(4).fill("algo muy feo"));
+  });
+});
+
+describe("cuidar el mundo", () => {
+  it("borrar la cuenta no deja rastro y devuelve la tropa prestada", async () => {
+    const [a, b, c] = await Promise.all(Array.from({ length: 3 }, () => new Player().join()));
+    for (const p of [a!, b!, c!]) await p.cheat((x) => ((x.b.fortaleza = 5), (x.troops = { arquero: 200 }), (x.bag = { com: 9000, mad: 9000, pie: 0, hie: 0, asc: 0 })));
+    await a!.do("corNew", { name: "Los Tejos", tag: "TEJ" });
+    await b!.do("corJoin", { id: a!.s.cor!.id });
+    await b!.do("send", { kind: "puesto", q: a!.s.me.q, r: a!.s.me.r, army: { arquero: 80 } });
+    now += 30 * MIN;
+    await a!.do("say", { ch: "w", text: "me voy" });
+    const id = (await c!.do("chat", { ch: "w" })).chat.at(-1) as unknown as { id: string };
+    await c!.do("flag", { id: id.id });
+    await b!.do("sync");
+    expect(b!.s.posts).toHaveLength(1);
+    const uid = a!.s.me.uid;
+    expect((await a!.do("erase")).bye).toBe(true);
+    now += 60 * MIN;
+    await b!.do("sync");
+    expect(b!.s.city.troops.arquero).toBe(200);
+    expect(b!.s.cor!.role).toBe(2);
+    expect(await dump()).not.toContain(uid);
+    expect((await a!.do("sync")).auth).toBe(true);
+  });
+  it("quien modera puede ver, callar, perdonar y renombrar", async () => {
+    const [a, b] = await Promise.all(Array.from({ length: 2 }, () => new Player().join()));
+    await a!.do("name", { name: "Rufián" });
+    const id = ((await a!.do("say", { ch: "w", text: "grosería" })) as unknown as { chat: { id: string }[] }).chat[0]!.id;
+    await b!.do("flag", { id });
+    expect(await reportados(store)).toMatchObject([{ who: "Rufián", text: "grosería", by: [b!.s.me.name] }]);
+    await con(store, "rufián", async (g, d) => ((d.hush = now + HOUR), g.mark(d)), now);
+    now += 5_000;
+    expect((await a!.do("say", { ch: "w", text: "otra" })).err).toMatch(/No puedes escribir/);
+    await con(store, "Rufián", async (g, d) => (delete d.hush, g.mark(d)), now);
+    expect((await a!.do("say", { ch: "w", text: "otra" })).err).toBeUndefined();
+    await con(store, "Rufián", (g, d) => rename(g, d, "Vecino"), now);
+    await a!.do("sync");
+    expect(a!.s.me.name).toBe("Vecino");
+    await expect(con(store, "Rufián", async () => 0, now)).rejects.toThrow(/No hay nadie/);
+  });
+});
+
+const close = (a: string): Promise<void> => store.tx("cuentas", async (t) => t.put("wld", { ...(await t.get("wld", "m1"))!, a }));
+describe("mundos", () => {
+  it("cuando uno se llena, la gente sigue entrando al siguiente aunque lleguen todos juntos", async () => {
+    const l = [await new Player().join()];
+    await store.tx("mundo:m1", async (t) => {
+      const w = (await t.get<World>("wld", "m1"))!;
+      w.d.next = WORLD_MAX - 22;
+      await t.put("wld", w);
+    });
+    l.push(...(await Promise.all(Array.from({ length: 40 }, () => new Player().join()))));
+    const at = new Set(l.map((p) => `${p.s.world.id}:${p.s.me.q},${p.s.me.r}`));
+    expect(at.size).toBe(41);
+    expect(new Set(l.map((p) => p.s.world.id))).toEqual(new Set(["m1", "m2"]));
+  });
+});
+
+describe("cuando la red falla o alguien abusa", () => {
+  it("si el teléfono repite una tanda porque se perdió la respuesta, no se cobra dos veces", async () => {
+    const p = await new Player().join();
+    await p.cheat((c) => ((c.b.cuartel = 1), (c.bag = { com: 5000, mad: 5000, pie: 5000, hie: 5000, asc: 50 })));
+    const l = [{ t: "train", u: "recluta", n: 10 }];
+    await p.do("cmd", { l, i: "tanda-1" });
+    const com = p.s.city.bag.com;
+    await p.do("cmd", { l, i: "tanda-1" });
+    expect(p.s.city.train).toHaveLength(1);
+    expect(p.s.city.bag.com).toBe(com);
+    await p.do("cmd", { l, i: "tanda-2" });
+    expect(p.s.city.train).toHaveLength(2);
+  });
+  it("nadie le gasta su límite a otra persona usando su número público", async () => {
+    const p = await new Player().join();
+    for (let i = 0; i < 260; i++) await call({ op: "sync", k: `m1.${p.s.me.uid}.falsa` });
+    expect((await p.do("sync")).err).toBeUndefined();
+  });
+  it("dos personas de mundos distintos no se quedan con el mismo nombre", async () => {
+    const a = await new Player().join();
+    await close("lleno");
+    const b = await new Player().join();
+    expect(b.s.world.id).toBe("m2");
+    const r = await Promise.all([a.do("name", { name: "Tormenta" }), b.do("name", { name: "tormenta" })]);
+    expect(r.filter((x) => x.err)).toHaveLength(1);
+    expect([a.s.me.name, b.s.me.name].filter((x) => /^tormenta$/i.test(x))).toHaveLength(1);
+  });
+  it("muchas órdenes a la vez en el mismo mundo no se pisan", async () => {
+    const p = await new Player().join();
+    await p.cheat((c) => ((c.b.cuartel = 1), (c.b.casas = 9), (c.bag = { com: 1e5, mad: 1e5, pie: 1e5, hie: 1e5, asc: 50 })));
+    await Promise.all(Array.from({ length: 4 }, (_, i) => p.do("cmd", { l: [{ t: "train", u: "recluta", n: 5 }], i: `x${i}` })));
+    await p.do("sync");
+    expect(p.s.city.train).toHaveLength(4);
   });
 });

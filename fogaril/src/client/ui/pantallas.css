@@ -93,3 +93,20 @@ button.mini:hover { filter: brightness(1.15); }
 .tropa, .baja { background-image: radial-gradient(circle at 50% 42%, #57394a, #221a29 72%); }
 .portada { background-image: url("/arte/portada.jpg"); }
 @media (max-width: 859px) and (orientation: portrait) { .portada { background-image: url("/arte/portada-movil.jpg"); } }
+/* privacidad y reglas */
+.leer { text-align: left; }
+.leer h3 { font: 700 21px/1.1 var(--titulo); margin-top: 6px; }
+.leer ul { display: grid; gap: 7px; padding-left: 18px; list-style: square; }
+.leer li::marker { color: var(--cochinilla); }
+.leer a { color: var(--cochinilla2); font-weight: 650; }
+.enlace { display: inline; padding: 6px 2px; color: #ddd0e4; text-decoration: underline; text-underline-offset: 3px; }
+.cuadro.larga { display: flex; flex-direction: column; width: min(100%, 560px); max-height: calc(100vh - 36px); max-height: calc(100dvh - 36px); }
+.cuadro.larga .dentro { overflow-y: auto; overscroll-behavior: contain; }
+.cuadro.larga .pie { padding: 12px 20px 16px; box-shadow: 0 -1px 0 var(--bruma3); }
+/* teléfono acostado (el resto está en estilo.css; esto va aquí porque pisa reglas de este archivo) */
+@media (max-height: 480px) and (orientation: landscape) {
+  .portada .malo { grid-area: 1 / 1; margin: 0; }
+  .velo > .cuadro.larga { display: flex; max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); }
+  .gana { top: calc(var(--arriba) + 92px); font-size: 16px; padding: 9px 16px; }
+  .con-hoja .gana { left: calc((100vw - min(430px, 58vw)) / 2); }
+}

@@ -19,6 +19,8 @@ npm start          # construye y abre el juego en http://localhost:8787
 | `npm run server` | Servidor. Sin `DATABASE_URL` guarda en memoria; con `DATA_FILE=mundo.json`, en un archivo |
 | `npm run revisa` | Tipos, función al día y todas las pruebas |
 | `npm run navegador` | Abre el juego en Chromium a cuatro tamaños, juega la primera sesión, recorre las hojas y avisa de errores, botones tapados y textos cortados (pide Playwright; `--solo tel`, `--fotos carpeta`) |
+| `npm run carga` | Cien personas simuladas juegan a la vez y al final se cuadran las cuentas del mundo (`-- --gente 200`; con `DATABASE_URL` de una base de prueba, sobre Postgres) |
+| `node tools/modera.ts` | Ver lo reportado en la charla y callar, perdonar, renombrar o borrar a alguien. Pide `DATABASE_URL` |
 | `npm run funcion` | Vuelve a empacar el servidor en `api/index.js` (lo que ejecuta Vercel) |
 | `npm run balance` | Un jugador automático juega varios días para revisar el ritmo |
 
@@ -42,4 +44,11 @@ Sin servidor el juego abre igual, en práctica local: el mismo servidor corre de
 
 1. Una base Postgres con `supabase/migrations/20261227000000_fogaril.sql` aplicada.
 2. Un proyecto de Vercel sobre este repo con la variable `DATABASE_URL` (en Supabase, la del pooler, puerto 6543).
-3. Cambiar `og:image` de `index.html` por la dirección completa de la portada.
+3. En ese proyecto, `VITE_CONTACTO` con el correo o la página de quien publica: sale en «Privacidad y reglas». Fuera de Vercel también `SITE_URL`, para que la imagen salga al compartir el enlace.
+
+## Cuidarlo ya publicado
+
+- **Respaldo:** `pg_dump "$DATABASE_URL" -n fogaril -Fc -f fogaril.dump` (con la conexión directa, puerto 5432) y `pg_restore -d "$DATABASE_URL" fogaril.dump` para volver. Una vez al día basta.
+- **Charla:** se cuida sola. Un mensaje que reportan tres personas distintas se quita y su autor calla una hora; una Cordada entera cuenta como una voz. Lo demás, con `tools/modera.ts`.
+- **Mundos:** cada uno recibe 180 personas y al llenarse se abre otro. No hay que hacer nada.
+- **Limpieza:** la charla se borra a los 5 días, los informes a los 14 y los reportes a los 30.

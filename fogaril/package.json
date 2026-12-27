@@ -17,6 +17,7 @@
     "funcion": "node tools/funcion.ts",
     "revisa": "npm run typecheck && node tools/funcion.ts --revisa && npm test",
     "navegador": "npm run build && node tools/navegador.ts",
+    "carga": "node tools/carga.ts",
     "balance": "node tools/balance.ts"
   },
   "dependencies": {

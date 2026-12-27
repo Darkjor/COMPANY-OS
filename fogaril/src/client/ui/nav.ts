@@ -21,6 +21,7 @@ export type Panel =
   | { k: "informes"; id?: string }
   | { k: "cordada"; tab?: number }
   | { k: "libro"; tab?: number; u?: UnitId }
+  | { k: "reglas" }
   | { k: "buscar"; seek?: "camp" | "fogaril" | "ruina" | "senorio" }
   | { k: "ejercito" | "encargos" | "charla" | "rango" | "bolsa" | "ajustes" | "marea" | "nacar" | "mas" | "puerta" };
 export interface Fight {

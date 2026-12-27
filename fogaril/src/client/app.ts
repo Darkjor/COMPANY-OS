@@ -276,11 +276,14 @@ class App {
   private flush(): Promise<void> {
     this.sending ??= (async () => {
       let tries = 0;
+      // cada tanda lleva su número y no cambia mientras se insiste: si solo se perdió la respuesta, el servidor no la repite
+      let lot: { l: CityCmd[]; i: string } | null = null;
       while (this.queue.length && this.s) {
-        const l = this.queue.slice(0, 12);
+        lot ??= { l: this.queue.slice(0, 12), i: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}` };
         try {
-          const r = await this.raw({ op: "cmd", l });
-          this.queue.splice(0, l.length);
+          const r = await this.raw({ op: "cmd", ...lot });
+          this.queue.splice(0, lot.l.length);
+          lot = null;
           if (r.auth) {
             this.leave();
             this.onAuth?.();

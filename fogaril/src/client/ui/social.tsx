@@ -174,7 +174,7 @@ function Chat({ ch }: { ch: "w" | "c" }) {
           {m.text}
           {open === m.id ? (
             <span class="botones bajo">
-              <button type="button" class="btn claro chico" onClick={() => void app.op("flag", { uid: m.uid, text: m.text }).then(() => app.toast("Gracias. Lo vamos a revisar."))}>Reportar</button>
+              <button type="button" class="btn claro chico" onClick={() => void app.op("flag", { id: m.id }).then(() => app.toast("Gracias. Lo vamos a revisar."))}>Reportar</button>
               <button type="button" class="btn claro chico" onClick={() => void app.op("mute", { uid: m.uid, on: true })}>Silenciar</button>
             </span>
           ) : null}
@@ -239,7 +239,7 @@ export function Toll({ r }: { r: Report }) {
       {r.sent && armyCount(r.sent) ? <div><b>{r.k === "def" || r.k === "saqueo" ? "Llegaron" : "Pelearon"}</b><Squad a={r.sent} dead={r.k === "def" || r.k === "saqueo" ? undefined : r.dead} hurt={r.k === "def" || r.k === "saqueo" ? undefined : r.hurt} /></div> : null}
       {r.foe && armyCount(r.foe) ? <div><b>Enfrente</b><Squad a={r.foe} dead={r.foeDead} /></div> : null}
       {lost && best.length ? <Tell n="ojo" c="oro">Contra ellos sirven más: {list(best.map((u) => TROOPS[u].name.toLowerCase()))}. O los arqueros justos, que el pronóstico te dice cuántos son.</Tell> : null}
-      {dead || hurt ? <Tell n="cruz" c={dead ? "rojo" : ""}>{dead ? `Cayeron ${full(dead)}. ` : ""}{hurt ? `${full(hurt)} llegaron a la Enfermería.` : ""}</Tell> : null}
+      {dead || hurt ? <Tell n="cruz" c={dead ? "rojo" : ""}>{dead ? `Cayeron ${full(dead)}. ` : ""}{hurt ? `A la Enfermería llegaron ${full(hurt)}.` : ""}</Tell> : null}
       {r.loot && Object.keys(r.loot).length ? <div class="fila entre"><b>{r.k === "saqueo" ? "Se llevaron" : "Botín"}</b><Costs c={r.loot} /></div> : null}
       <Rows l={[!!r.xp && ["Experiencia", `+${full(r.xp)}`], !!r.dmg && ["Daño a Nácar", full(r.dmg)], r.dragon !== undefined && ["Salud de tu dragona", `${Math.round(r.dragon * 100)}%`]]} />
     </div>

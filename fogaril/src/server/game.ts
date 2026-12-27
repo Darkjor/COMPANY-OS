@@ -5,12 +5,14 @@ import { addArmy, armyCount, armyLoad, armyRoom, BUILDING_IDS, BUILDINGS, canPay
 import { dist, key } from "../core/hex.ts";
 import type { Ask, BossView, CityView, CorRow, CorView, Incoming, MapView, March, MarchKind, Member, Msg, Post, RankRow, Report, SiteView, State, Ticket } from "../core/net.ts";
 import { hash } from "../core/rng.ts";
-import { fail, type Army, type BuildingId, type City, type Cost, type FormId, type KnowId, type LineId, type TroopId, type UnitId } from "../core/types.ts";
+import { fail, GameError, type Army, type BuildingId, type City, type Cost, type FormId, type KnowId, type LineId, type TroopId, type UnitId } from "../core/types.ts";
 import { BOSS_SPARE, BOSS_TRIES, bossCfg, bossGift, canFly, carry, dragonSnap, garrisonCfg, gateCfg, loadOf, mySide, pvpCfg, respawn, ruinGift, siteCfg, siteLoot, siteXp, TIDE_REST, tideCfg, tideGift, tideXp } from "../core/war.ts";
-import { BOSS_MARCH, GAP, inReach, marchSecs, reachOf, scoutSecs, siteAt, spotOf, type Site } from "../core/world.ts";
+import { BOSS_MARCH, GAP, inReach, marchSecs, reachOf, scoutSecs, siteAt, spotOf, WORLD_MAX, type Site } from "../core/world.ts";
 import type { Row, Tx } from "./store.ts";
 
 const DAY = 24 * HOUR;
+/** Cada cuánto se anota que alguien sigue por aquí. */
+export const SEEN = 3 * MIN;
 export const DIRECT_WAIT = 10 * MIN;
 const LIT_CALM = 2 * HOUR;
 const LOSER_CALM = 4 * HOUR;
@@ -28,7 +30,7 @@ export interface World {
   /** Siguiente lugar libre para una ciudad. */
   next: number;
   pop: number;
-  boss: { n: number; hp: number; max: number; t0: number; t1: number; dmg: Record<string, number> };
+  boss: { n: number; hp: number; max: number; t0: number; t1: number; dmg: Record<string, number>; /** Nombre y siglas de quien pega, para la tabla. */ who: Record<string, [string, string]> };
   prev: { n: number; won: boolean; max: number; dmg: Record<string, number> } | null;
   swept: number;
 }
@@ -47,12 +49,27 @@ export interface CityDoc {
   seen: number;
   mute: string[];
   safe: boolean;
+  /** Hasta cuándo no puede escribir en la charla, por reportes o porque lo decidió quien modera. */
+  hush?: number;
+  /** Las últimas tandas de órdenes ya atendidas: si la respuesta se perdió y el teléfono insiste, no se repiten. */
+  did?: string[];
 }
-interface MarchDoc extends March { side?: Side; cfg?: BattleCfg; rm: number; stay?: boolean }
-interface SiteDoc { q: number; r: number; down: number; busy: number; own: string; ownName: string; ownTag: string; ownCid: string; calm: number }
-interface PostDoc { uid: string; who: string; at: [number, number]; name: string; army: Army; side: Side; host: string }
-interface TicketDoc { id: string; uid: string; k: "puerta" | "marea"; cfg: BattleCfg; army: Army; n: number; dragon: boolean; until: number }
+export interface MarchDoc extends March { side?: Side; cfg?: BattleCfg; rm: number; stay?: boolean }
+export interface SiteDoc { q: number; r: number; down: number; busy: number; own: string; ownName: string; ownTag: string; ownCid: string; calm: number }
+export interface PostDoc { uid: string; who: string; at: [number, number]; name: string; army: Army; side: Side; host: string }
+export interface TicketDoc { id: string; uid: string; k: "puerta" | "marea"; cfg: BattleCfg; army: Army; n: number; dragon: boolean; until: number }
+export interface Flag { text: string; who: string; uid: string; by: string; byName: string; /** Su Cordada al reportar. */ cid: string; real: boolean; at: number }
+/** Cuántos reportes de gente distinta quitan un mensaje sin esperar a nadie. */
+const FLAGS = 3;
 export interface Cordada { id: string; name: string; tag: string; desc: string; open: boolean; mem: Member[]; req: { uid: string; name: string; pow: number }[]; asks: Ask[] }
+
+/** Personas que caben cómodas en un mundo: uno de cada cuatro lugares es de una ciudad automática. */
+const WORLD_POP = 180;
+/** Lugares guardados para quienes llegan en el mismo instante en que el mundo se llena. */
+const SPARE = 20;
+/** Los lugares de quien se va no se vuelven a usar, así que también cuenta cuántos se han repartido. */
+export const worldRow = (W: World): Row<World> => ({ id: W.id, w: "", a: W.pop < WORLD_POP && W.next < WORLD_MAX - SPARE ? "abierto" : "lleno", b: "", n: W.pop, d: W });
+export class FullError extends GameError {}
 
 const rid = (): string => {
   const a = new Uint8Array(12);
@@ -89,6 +106,25 @@ export class Game {
     if (!r) fail("Ese mundo ya no existe.");
     return new Game(t, r!.d, now);
   }
+  /**
+   * Entra alguien que ya tiene cuenta. Todo lo que hace falta para empezar viaja junto: su llave, el mundo, su ciudad y lo que ya venció.
+   * Nulo si la llave no es suya o su ciudad ya no existe. `late` dice si hay algo que poner al día, y eso solo se hace con el turno del mundo.
+   */
+  static async enter(t: Tx, w: string, uid: string, tok: string, now: number): Promise<{ g: Game; d: CityDoc; tok: Row; late: boolean } | null> {
+    const [T, W, C, mar, fgt] = await Promise.all([
+      t.get("tok", tok), t.get<World>("wld", w), t.get<CityDoc>("cty", uid),
+      t.find<MarchDoc>("mar", { w, max: now, limit: 25 }), t.find<TicketDoc>("fgt", { w, max: now, limit: 25 }),
+    ]);
+    if (!T || T.a !== uid || !W || !C || C.w !== w) return null;
+    const g = new Game(t, W.d, now);
+    const d = g.keep(C.d);
+    g.due = [mar.map((x) => x.d), fgt.map((x) => x.d)];
+    const B = W.d.boss;
+    const late = mar.length > 0 || fgt.length > 0 || (B.hp > 0 && now >= B.t1) || now - W.d.swept > HOUR || now - d.seen > SEEN || now - T.n > 6 * HOUR || (!!W.d.prev && d.c.boss.paid < W.d.prev.n);
+    return { g, d, tok: T, late };
+  }
+  /** Lo vencido que ya se leyó al entrar. */
+  private due: [MarchDoc[], TicketDoc[]] | null = null;
 
   /* ------------------------------------------------------------------ ciudades */
 
@@ -114,21 +150,34 @@ export class Game {
     this.dirty.add(d.uid);
   }
   async flush(): Promise<void> {
-    for (const uid of this.dirty) {
+    const l = [...this.dirty].map((uid) => {
       const d = this.cities.get(uid)!;
-      await this.t.put<CityDoc>("cty", { id: uid, w: this.W.id, a: key(d.q, d.r), b: d.cid, n: power(d.c), d });
-    }
+      return this.t.put<CityDoc>("cty", { id: uid, w: this.W.id, a: key(d.q, d.r), b: d.cid, n: power(d.c), d });
+    });
+    if (this.worldDirty) l.push(this.t.put<World>("wld", worldRow(this.W)));
     this.dirty.clear();
-    if (this.worldDirty) await this.t.put<World>("wld", { id: this.W.id, w: "", a: "", b: "", n: this.W.pop, d: this.W });
     this.worldDirty = false;
+    await Promise.all(l);
+  }
+  /** Anota que sigue aquí, también en la lista de su Cordada. */
+  async here(d: CityDoc): Promise<void> {
+    if (this.now - d.seen <= SEEN) return;
+    d.seen = this.now;
+    this.mark(d);
+    const x = await this.cordada(d.cid);
+    const m = x?.mem.find((y) => y.uid === d.uid);
+    if (!x || !m) return;
+    Object.assign(m, { pow: power(d.c), name: d.name, seen: this.now });
+    await this.saveCor(x);
   }
 
   /** Funda la ciudad de alguien que llega. Cada cuatro lugares, uno es de una ciudad automática. */
   async found(uid: string, name: string, bots: boolean): Promise<CityDoc> {
     const W = this.W;
     this.worldDirty = true;
-    while (bots && W.next % 4 === 3) await this.foundBot();
-    const s = spotOf(W.next) ?? fail("Este mundo está lleno.");
+    if (bots && W.next % 4 === 3) await this.foundBot();
+    const s = spotOf(W.next);
+    if (!s) throw new FullError("Este mundo está lleno.");
     W.next++;
     W.pop++;
     const d: CityDoc = { uid, name, q: s.q, r: s.r, c: newCity(this.now), cid: "", tag: "", busy: 0, hits: {}, seen: this.now, mute: [], safe: false };
@@ -214,7 +263,8 @@ export class Game {
     const rep: Report = { id: rid(), t: this.now, ...r };
     if (extra) rep.replay = true;
     if (uid.startsWith("bot-")) return rep;
-    await this.t.put("rep", { id: rep.id, w: this.W.id, a: uid, b: "", n: this.now, d: rep });
+    // «n» de nuevo: así se cuentan los que faltan por leer sin traer los demás
+    await this.t.put("rep", { id: rep.id, w: this.W.id, a: uid, b: "n", n: this.now, d: rep });
     if (extra) await this.t.put("rpl", { id: rep.id, w: this.W.id, a: uid, b: "", n: this.now, d: extra });
     return rep;
   }
@@ -370,20 +420,27 @@ export class Game {
     await this.saveMarch({ id: rid(), uid: p.uid, who: d.name, kind: "puesto", st: "back", from: [d.q, d.r], to: p.at, name: p.name, l: 0, t0: this.now, t1: this.now + secs * 1000, army: p.army, dragon: false, direct: false, form: "muro", rm: armyRoom(p.army) });
   }
 
+  private async overdue(): Promise<[MarchDoc[], TicketDoc[]]> {
+    const had = this.due;
+    this.due = null;
+    if (had) return had;
+    const f = { w: this.W.id, max: this.now, limit: 25 };
+    const [a, b] = await Promise.all([this.t.find<MarchDoc>("mar", f), this.t.find<TicketDoc>("fgt", f)]);
+    return [a.map((x) => x.d), b.map((x) => x.d)];
+  }
   /** Pone el mundo al día: todo lo que ya venció, en orden. */
   async settle(): Promise<void> {
     for (let g = 0; g < 60; g++) {
-      const due = await this.t.find<MarchDoc>("mar", { w: this.W.id, max: this.now, limit: 25 });
-      const fights = await this.t.find<TicketDoc>("fgt", { w: this.W.id, max: this.now, limit: 25 });
+      const [due, fights] = await this.overdue();
       if (!due.length && !fights.length) break;
-      for (const f of fights) await this.closeTicket(f.d, null);
-      for (const x of due) await this.tick(x.d);
+      for (const f of fights) await this.closeTicket(f, null);
+      for (const x of due) await this.tick(x);
     }
     this.wakeBoss();
     if (this.now - this.W.swept > HOUR) {
       this.W.swept = this.now;
       this.worldDirty = true;
-      for (const [k, age] of [["rep", 14 * DAY], ["rpl", 3 * DAY], ["cha", 5 * DAY]] as [string, number][]) {
+      for (const [k, age] of [["rep", 14 * DAY], ["rpl", 3 * DAY], ["cha", 5 * DAY], ["mod", 30 * DAY]] as [string, number][]) {
         for (const x of await this.t.find(k, { w: this.W.id, max: this.now - age, limit: 300 })) await this.t.del(k, x.id);
       }
       for (const x of await this.t.find<SiteDoc>("sit", { w: this.W.id, max: this.now - HOUR, limit: 300 })) await this.t.del("sit", x.id);
@@ -525,6 +582,7 @@ export class Game {
       dmg = Math.min(B.hp, dmg);
       B.hp -= dmg;
       B.dmg[d.uid] = (B.dmg[d.uid] ?? 0) + dmg;
+      (B.who ??= {})[d.uid] = [d.name, d.tag];
       this.worldDirty = true;
       c.c.boss++;
       Object.assign(rep, { k: "nacar", dmg, foe: undefined, foeDead: undefined });
@@ -558,6 +616,7 @@ export class Game {
       await this.saveSite(S);
     }
     if (m.dragon) rep.dragon = c.dragon.hp;
+    rep.of = { id: m.id, win };
     const R = await this.report(m.uid, rep, { cfg, orders: b.orders });
     this.mark(d);
     if (!armyCount(m.army) && !m.dragon) await this.t.del("mar", m.id);
@@ -788,6 +847,7 @@ export class Game {
         rep.loot = store(c, tideGift(T.n));
       }
     }
+    rep.of = { id: T.id, win };
     const report = await this.report(d.uid, rep, { cfg: T.cfg, orders: b.orders });
     this.mark(d);
     return { win, report };
@@ -797,8 +857,11 @@ export class Game {
     const f = await this.t.get<TicketDoc>("fgt", id);
     if (f && f.d.uid === d.uid) return (await this.closeTicket(f.d, orders))!;
     const m = await this.t.get<MarchDoc>("mar", id);
-    if (!m || m.d.uid !== d.uid || m.d.st !== "wait" || !m.d.cfg) fail("Esa batalla ya terminó.");
-    return this.resolve(m!.d, orders);
+    if (m && m.d.uid === d.uid && m.d.st === "wait" && m.d.cfg) return this.resolve(m.d, orders);
+    // ya se había resuelto: se perdió la respuesta, o tardó tanto que la gente peleó sin esperar órdenes
+    const had = (await this.t.find<Report>("rep", { w: this.W.id, a: d.uid, desc: true, limit: 20 })).find((x) => x.d.of?.id === id);
+    if (!had) fail("Esa batalla ya terminó.");
+    return { win: had!.d.of!.win, report: had!.d };
   }
 
   /* --------------------------------------------------------------------- Nácar */
@@ -815,7 +878,7 @@ export class Game {
     const W = this.W;
     const B = W.boss;
     W.prev = { n: (W.prev?.n ?? 0) + 1, won, max: B.max, dmg: B.dmg };
-    W.boss = { n: B.n + (won ? 1 : 0), hp: BOSS_HP, max: BOSS_HP, t0: this.now + BOSS_SLEEP, t1: this.now + BOSS_SLEEP + BOSS_LONG, dmg: {} };
+    W.boss = { n: B.n + (won ? 1 : 0), hp: BOSS_HP, max: BOSS_HP, t0: this.now + BOSS_SLEEP, t1: this.now + BOSS_SLEEP + BOSS_LONG, dmg: {}, who: {} };
     this.worldDirty = true;
   }
   /** Paga lo ganado contra la Nácar anterior. */
@@ -832,14 +895,9 @@ export class Game {
     d.c.dragon.pearls += g.pearls;
     await this.report(d.uid, { k: "nacar", title: P.won ? "Nácar se hundió" : "Nácar volvió al fondo", text: P.won ? `Tu gente hizo ${Math.max(0.1, part * 100).toFixed(1)}% del trabajo. ${g.pearls === 1 ? "Una perla" : `${g.pearls} perlas`} para ${d.c.dragon.name}.` : "Se fue antes de caer, pero la hicieron retroceder.", loot: g.bag, dmg });
   }
-  async bossView(d: CityDoc): Promise<BossView> {
+  bossView(d: CityDoc): BossView {
     const B = this.W.boss;
-    const top = Object.entries(B.dmg).sort((a, b) => b[1] - a[1]).slice(0, 10);
-    const names: BossView["top"] = [];
-    for (const [uid, dmg] of top) {
-      const x = await this.city(uid);
-      if (x) names.push({ name: x.name, tag: x.tag, dmg });
-    }
+    const names: BossView["top"] = Object.entries(B.dmg).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([uid, dmg]) => ({ name: B.who?.[uid]?.[0] ?? "Alguien", tag: B.who?.[uid]?.[1] ?? "", dmg }));
     const P = this.W.prev;
     return { n: B.n, hp: B.hp, max: B.max, t0: B.t0, t1: B.t1, awake: this.bossUp(), mine: B.dmg[d.uid] ?? 0, left: d.c.boss.next <= this.now ? BOSS_TRIES : BOSS_TRIES - d.c.boss.used, again: d.c.boss.next, top: names, last: P ? { won: P.won, share: (P.dmg[d.uid] ?? 0) / P.max } : null };
   }
@@ -991,17 +1049,9 @@ export class Game {
     const x = await this.cordada(id);
     if (!x) return null;
     let sum = 0;
-    let changed = false;
-    if (d.cid === id) {
-      const m = x.mem.find((y) => y.uid === d.uid);
-      const p = power(d.c);
-      if (m && (m.pow !== p || m.name !== d.name || this.now - m.seen > 5 * MIN)) {
-        Object.assign(m, { pow: p, name: d.name, seen: this.now });
-        changed = true;
-      }
-    }
+    const me = x.mem.find((y) => y.uid === d.uid);
+    if (me) Object.assign(me, { pow: power(d.c), name: d.name, seen: this.now });
     for (const m of x.mem) sum += m.pow;
-    if (changed) await this.saveCor(x);
     const mine = d.cid === id;
     return { id: x.id, name: x.name, tag: x.tag, desc: x.desc, open: x.open, pow: sum, mem: [...x.mem].sort((a, b) => b.role - a.role || b.pow - a.pow), req: mine && this.roleIn(x, d.uid) >= 1 ? x.req : [], asks: mine ? x.asks.filter((a) => a.t1 > this.now) : [] };
   }
@@ -1009,6 +1059,11 @@ export class Game {
     return (await this.t.find<Cordada>("cor", { w: this.W.id, desc: true, limit: 50 })).map((r) => ({ id: r.d.id, name: r.d.name, tag: r.d.tag, desc: r.d.desc, open: r.d.open, pow: r.n, n: r.d.mem.length }));
   }
   async renamed(d: CityDoc): Promise<void> {
+    const who = this.W.boss.who;
+    if (who?.[d.uid]) {
+      who[d.uid] = [d.name, d.tag];
+      this.worldDirty = true;
+    }
     await this.retag(d);
     const x = await this.cordada(d.cid);
     const m = x?.mem.find((y) => y.uid === d.uid);
@@ -1021,7 +1076,8 @@ export class Game {
   /* --------------------------------------------------------------- charla y tabla */
 
   async say(d: CityDoc, ch: string, text: string): Promise<void> {
-    const chan = ch === "c" ? d.cid || fail("No estás en ninguna Cordada.") : "w";
+    if ((d.hush ?? 0) > this.now) fail(`No puedes escribir por ahora: varias personas reportaron lo que dijiste. Vuelve en ${Math.ceil((d.hush! - this.now) / MIN)} minutos.`);
+    const chan = ch === "c" ? d.cid || fail("No estás en ninguna Cordada.") : this.W.id;
     const last = await this.t.find<Msg>("cha", { w: this.W.id, a: chan, desc: true, limit: 12 });
     const mine = last.filter((x) => x.d.uid === d.uid);
     if (mine[0] && this.now - mine[0].n < 1500) fail("Espera un momento antes de volver a escribir.");
@@ -1031,9 +1087,28 @@ export class Game {
     await this.t.put<Msg>("cha", { id: m.id, w: this.W.id, a: chan, b: d.uid, n: this.now, d: m });
   }
   async chat(d: CityDoc, ch: string): Promise<Msg[]> {
-    const chan = ch === "c" ? d.cid : "w";
+    const chan = ch === "c" ? d.cid : this.W.id;
     if (!chan) return [];
     return (await this.t.find<Msg>("cha", { w: this.W.id, a: chan, desc: true, limit: 60 })).map((x) => x.d).filter((m) => !d.mute.includes(m.uid)).reverse();
+  }
+  /**
+   * Alguien reporta un mensaje. Se guarda lo que de verdad se dijo, no lo que diga quien reporta, y una sola vez por persona.
+   * Con tres personas que ya llevan rato jugando, el mensaje se quita y su autor queda callado una hora: nadie tiene que estar vigilando.
+   * En la charla del mundo, una Cordada entera cuenta como una sola voz: así no puede ponerse de acuerdo para callar a un rival.
+   */
+  async flag(d: CityDoc, id: string): Promise<void> {
+    const m = await this.t.get<Msg>("cha", id);
+    if (!m || m.w !== this.W.id || (m.a !== this.W.id && m.a !== d.cid)) return;
+    if (m.d.uid === d.uid) fail("Ese mensaje es tuyo.");
+    const real = d.c.b.fortaleza >= 3;
+    await this.t.put<Flag>("mod", { id: `${id}:${d.uid}`, w: this.W.id, a: m.d.uid, b: id, n: this.now, d: { text: m.d.text, who: m.d.name, uid: m.d.uid, by: d.uid, byName: d.name, cid: d.cid, real, at: m.d.t } });
+    const l = (await this.t.find<Flag>("mod", { w: this.W.id, b: id, limit: 50 })).filter((x) => x.d.real);
+    if (new Set(l.map((x) => (m.a === this.W.id && x.d.cid) || x.d.by)).size < FLAGS) return;
+    await this.t.del("cha", id);
+    const A = await this.city(m.d.uid);
+    if (!A) return;
+    A.hush = Math.max(A.hush ?? 0, this.now + HOUR);
+    this.mark(A);
   }
   async rank(): Promise<RankRow[]> {
     return (await this.t.find<CityDoc>("cty", { w: this.W.id, desc: true, limit: 140 })).filter((x) => x.d.bot === undefined).slice(0, 100).map((x) => ({ uid: x.id, name: x.d.name, tag: x.d.tag, val: x.n, fort: x.d.c.b.fortaleza }));
@@ -1051,9 +1126,19 @@ export class Game {
     await this.payBoss(d);
     const w = this.W.id;
     const here = key(d.q, d.r);
-    const mine = await this.marches(d.uid);
+    const [mine, near, sent, kept, T, x, news, lw, lc] = await Promise.all([
+      this.marches(d.uid),
+      this.t.find<MarchDoc>("mar", { w, b: here, limit: 30 }),
+      this.t.find<PostDoc>("pst", { w, a: d.uid, limit: 40 }),
+      this.t.find<PostDoc>("pst", { w, b: here, limit: 40 }),
+      this.ticket(d.uid),
+      this.cordada(d.cid),
+      this.t.find<Report>("rep", { w, a: d.uid, b: "n", desc: true, limit: 40 }),
+      this.t.find<Msg>("cha", { w, a: w, desc: true, limit: 1 }),
+      d.cid ? this.t.find<Msg>("cha", { w, a: d.cid, desc: true, limit: 1 }) : [],
+    ]);
     const inc: Incoming[] = [];
-    for (const x of await this.t.find<MarchDoc>("mar", { w, b: here, limit: 30 })) {
+    for (const x of near) {
       const m = x.d;
       if (m.uid === d.uid || m.st !== "go" || (m.kind !== "ciudad" && m.kind !== "puesto") || d.c.b.atalaya < 1) continue;
       if (m.kind === "puesto") continue;
@@ -1062,21 +1147,16 @@ export class Game {
     }
     const posts: Post[] = [];
     const seen = new Set<string>();
-    for (const x of [...(await this.t.find<PostDoc>("pst", { w, a: d.uid, limit: 40 })), ...(await this.t.find<PostDoc>("pst", { w, b: here, limit: 40 }))]) {
+    for (const x of [...sent, ...kept]) {
       if (seen.has(x.id)) continue;
       seen.add(x.id);
       posts.push({ id: x.id, uid: x.d.uid, who: x.d.who, at: x.d.at, name: x.d.name, army: x.d.army, mine: x.d.uid === d.uid });
     }
-    const T = await this.ticket(d.uid);
     const wait = mine.find((m) => m.st === "wait" && m.cfg);
-    const x = await this.cordada(d.cid);
     if (d.cid && !x) {
       d.cid = d.tag = "";
       this.mark(d);
     }
-    const reps = await this.t.find<Report>("rep", { w, a: d.uid, desc: true, limit: 40 });
-    const lw = await this.t.find<Msg>("cha", { w, a: "w", desc: true, limit: 1 });
-    const lc = d.cid ? await this.t.find<Msg>("cha", { w, a: d.cid, desc: true, limit: 1 }) : [];
     return {
       now,
       me: { uid: d.uid, name: d.name, safe: d.safe, q: d.q, r: d.r, busy: d.busy, mute: d.mute },
@@ -1086,21 +1166,17 @@ export class Game {
       incoming: inc,
       posts,
       ticket: T ? this.showTicket(T) : wait ? { id: wait.id, k: "marcha", cfg: wait.cfg!, until: wait.t1, title: wait.name } : null,
-      boss: await this.bossView(d),
+      boss: this.bossView(d),
       cor: x ? { id: x.id, name: x.name, tag: x.tag, role: this.roleIn(x, d.uid), asks: x.asks.filter((a) => a.uid !== d.uid && a.t1 > now && !a.by.includes(d.uid) && a.by.length < 10).length, reqs: this.roleIn(x, d.uid) >= 1 ? x.req.length : 0 } : null,
-      unread: reps.filter((r) => !r.d.seen).length,
-      news: ((r) => (r ? { id: r.id, k: r.d.k, title: r.d.title, text: r.d.text ?? "" } : null))(reps.find((r) => !r.d.seen)),
+      unread: news.length,
+      news: ((r) => (r ? { id: r.id, k: r.d.k, title: r.d.title, text: r.d.text ?? "" } : null))(news[0]),
       chat: { w: lw[0]?.n ?? 0, c: lc[0]?.n ?? 0 },
     };
   }
   async reports(d: CityDoc): Promise<Report[]> {
     const l = await this.t.find<Report>("rep", { w: this.W.id, a: d.uid, desc: true, limit: 60 });
     const out = l.map((x) => ({ ...x.d }));
-    for (const x of l) {
-      if (x.d.seen) continue;
-      x.d.seen = true;
-      await this.t.put("rep", x);
-    }
+    await Promise.all(l.filter((x) => !x.d.seen).map((x) => this.t.put("rep", { ...x, b: "", d: { ...x.d, seen: true } })));
     return out;
   }
   /** Lo último que un halcón tuyo vio en esa celda. No marca nada como leído. */
@@ -1119,7 +1195,10 @@ export class Game {
     for (const l of [...d.c.lit]) await this.quench(d, l.q, l.r);
     for (const k of ["mar", "rep", "rpl", "pst", "fgt"]) for (const x of await this.t.find(k, { w: this.W.id, a: d.uid, limit: 500 })) await this.t.del(k, x.id);
     for (const x of await this.t.find("cha", { w: this.W.id, b: d.uid, limit: 500 })) await this.t.del("cha", x.id);
+    // lo que reportó y lo que le reportaron también se va
+    for (const x of await this.t.find<Flag>("mod", { w: this.W.id, limit: 5000 })) if (x.a === d.uid || x.d.by === d.uid) await this.t.del("mod", x.id);
     delete this.W.boss.dmg[d.uid];
+    delete this.W.boss.who?.[d.uid];
     this.W.pop = Math.max(0, this.W.pop - 1);
     this.worldDirty = true;
     await this.t.del("cty", d.uid);
@@ -1129,7 +1208,7 @@ export class Game {
 }
 export const newWorld = (id: string, seed: number, now: number): World => ({
   id, name: ["Cumbres de Ceniza", "Los Riscos Altos", "Sierra Tizón", "Mar de Bruma", "Las Hermanas", "Collado Frío"][(Number(id.replace(/\D/g, "")) - 1 || 0) % 6]!, seed, born: now, next: 0, pop: 0,
-  boss: { n: 1, hp: BOSS_HP, max: BOSS_HP, t0: now, t1: now + BOSS_LONG, dmg: {} }, prev: null, swept: now,
+  boss: { n: 1, hp: BOSS_HP, max: BOSS_HP, t0: now, t1: now + BOSS_LONG, dmg: {}, who: {} }, prev: null, swept: now,
 });
 export { capOf, restMs, saveOf, STAGES, dragonSnap, armyLoad, isTroop };
 export type { Row, KnowId, TroopId };

@@ -22,13 +22,19 @@ async function openStore(): Promise<Store> {
   if (file) {
     if (existsSync(file)) m.load(readFileSync(file, "utf8"));
     let t: NodeJS.Timeout | null = null;
-    m.onSave = () => {
-      t ??= setTimeout(() => {
-        t = null;
-        writeFileSync(`${file}.nuevo`, m.dump());
-        renameSync(`${file}.nuevo`, file);
-      }, 2000);
+    const write = (): void => {
+      if (t) clearTimeout(t);
+      t = null;
+      writeFileSync(`${file}.nuevo`, m.dump());
+      renameSync(`${file}.nuevo`, file);
     };
+    m.onSave = () => void (t ??= setTimeout(write, 2000));
+    // al apagarse no se pierden los últimos dos segundos
+    for (const s of ["SIGINT", "SIGTERM"] as const)
+      process.once(s, () => {
+        if (t) write();
+        process.exit(0);
+      });
   }
   return m;
 }

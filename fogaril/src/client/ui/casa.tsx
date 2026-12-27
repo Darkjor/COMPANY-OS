@@ -262,6 +262,7 @@ export function Ajustes() {
           {code ? <Tell n="candado" c="oro">Tu código de rescate es <b class="num copiable">{code}</b>. Anótalo: es la única forma de volver si olvidas la contraseña.</Tell> : null}
         </form>
       )}
+      <button type="button" class="btn claro chico ancho bloque" onClick={() => nav.open({ k: "reglas" }, true)}>Privacidad y reglas</button>
       <div class="bloque botones">
         <Sure ask={app.local ? "¿Borrar la práctica?" : s.me.safe ? "¿Salir?" : "Sin contraseña la pierdes. ¿Salir?"} go={() => void app.op("logout", {}, true).then(() => app.leave())}>Salir</Sure>
         {app.local ? null : <Sure ask="Se borra para siempre. ¿Seguro?" go={() => void app.op("erase").then((r) => r.bye && app.leave())}>Borrar cuenta</Sure>}

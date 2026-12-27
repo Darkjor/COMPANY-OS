@@ -9,10 +9,14 @@ export interface Tx {
   put<T>(k: string, r: Row<T>): Promise<void>;
   del(k: string, id: string): Promise<void>;
   find<T>(k: string, f: Find): Promise<Row<T>[]>;
+  /** Aparta un id que debe ser único en todos los mundos (los nombres). Falso si ya es de otra persona (columna a). */
+  claim<T>(k: string, r: Row<T>): Promise<boolean>;
 }
 export interface Store {
   /** Ejecuta fn a solas para ese candado; si falla, no queda nada escrito. */
   tx<T>(lock: string, fn: (t: Tx) => Promise<T>): Promise<T>;
+  /** Solo mirar: una foto fija y coherente. No hace fila si el almacén sabe tomarla; escribir ahí es un error. */
+  look<T>(lock: string, fn: (t: Tx) => Promise<T>): Promise<T>;
 }
 
 const copy = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
@@ -28,10 +32,14 @@ export class MemStore implements Store {
   load(s: string): void {
     this.data = new Map((JSON.parse(s) as [string, Row[]][]).map(([k, l]) => [k, new Map(l.map((r) => [r.id, r]))]));
   }
+  look<T>(lock: string, fn: (t: Tx) => Promise<T>): Promise<T> {
+    return this.tx(lock, fn);
+  }
   async tx<T>(lock: string, fn: (t: Tx) => Promise<T>): Promise<T> {
     const prev = this.locks.get(lock) ?? Promise.resolve();
     const run = prev.catch(() => undefined).then(async () => {
       const w = new Map<string, Row | null>();
+      const mine: [string, string][] = [];
       const kind = (k: string): Map<string, Row> => {
         let m = this.data.get(k);
         if (!m) this.data.set(k, (m = new Map()));
@@ -45,6 +53,15 @@ export class MemStore implements Store {
         },
         put: async (k, r) => void w.set(`${k}\n${r.id}`, copy(r) as Row),
         del: async (k, id) => void w.set(`${k}\n${id}`, null),
+        claim: async (k, r) => {
+          const had = w.get(`${k}\n${r.id}`) ?? kind(k).get(r.id);
+          if (had && had.a !== r.a) return false;
+          // se escribe ya, sin esperar el final: así lo ven los demás mundos
+          if (!kind(k).has(r.id)) mine.push([k, r.id]);
+          kind(k).set(r.id, copy(r) as Row);
+          w.set(`${k}\n${r.id}`, copy(r) as Row);
+          return true;
+        },
         find: async <U>(k: string, f: Find) => {
           const all = new Map(kind(k));
           for (const [key, r] of w) {
@@ -59,7 +76,13 @@ export class MemStore implements Store {
           return copy(out.slice(0, f.limit ?? 500)) as Row<U>[];
         },
       };
-      const v = await fn(t);
+      let v: T;
+      try {
+        v = await fn(t);
+      } catch (e) {
+        for (const [k, id] of mine) kind(k).delete(id);
+        throw e;
+      }
       for (const [key, r] of w) {
         const i = key.indexOf("\n");
         if (r) kind(key.slice(0, i)).set(r.id, r);

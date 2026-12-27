@@ -45,6 +45,8 @@ export interface Report {
   spy?: { bag: Cost; safe: number; troops: Army | null; b: Partial<City["b"]> | null; dragon: { lvl: number; line: LineId | null; home: boolean } | null };
   replay?: boolean;
   seen?: boolean;
+  /** La batalla de la que salió y si se ganó: así se puede volver a preguntar por ella. */
+  of?: { id: string; win: boolean };
 }
 export interface Ticket { id: string; k: "puerta" | "marea" | "marcha"; cfg: BattleCfg; until: number; title: string }
 export interface BossView { n: number; hp: number; max: number; t0: number; t1: number; awake: boolean; mine: number; /** Intentos que te quedan hoy. */ left: number; again: number; top: { name: string; tag: string; dmg: number }[]; last: { won: boolean; share: number } | null }

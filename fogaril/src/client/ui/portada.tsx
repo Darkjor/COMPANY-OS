@@ -7,6 +7,7 @@ import { snd } from "../audio/sound.ts";
 import { Icon } from "./icons.tsx";
 import { bg, tall } from "./kit.tsx";
 import { nav } from "./nav.ts";
+import { ReglasPortada } from "./reglas.tsx";
 
 export function Logo() {
   return (
@@ -23,6 +24,8 @@ export function Portada({ enter }: { enter: () => void }) {
   const [name, setName] = useState("");
   const [pass, setPass] = useState("");
   const [code, setCode] = useState("");
+  // la dirección con #privacidad abre la hoja de una vez, para enlazarla desde fuera
+  const [rules, setRules] = useState(location.hash === "#privacidad");
   useEffect(() => {
     let live = true;
     void app.online().then((x) => live && setOn(x));
@@ -37,28 +40,31 @@ export function Portada({ enter }: { enter: () => void }) {
     else enter();
   };
   return (
-    <div class="portada">
-      <Logo />
-      <p class="lead">Hace cien inviernos la Bruma se tragó los valles. Queda una montaña, un huevo tibio y tú.</p>
-      {mode ? (
-        <form class="menu" onSubmit={(e) => { e.preventDefault(); void run(() => app.login(name, pass, mode === "rescate" ? code : "")); }}>
-          <input class="campo" autocomplete="username" placeholder="Tu nombre en el juego" aria-label="Nombre" value={name} onInput={(e) => setName(e.currentTarget.value)} />
-          {mode === "rescate" ? <input class="campo" placeholder="Código de rescate" aria-label="Código de rescate" value={code} onInput={(e) => setCode(e.currentTarget.value)} /> : null}
-          <input class="campo" type="password" autocomplete={mode === "rescate" ? "new-password" : "current-password"} placeholder={mode === "rescate" ? "Contraseña nueva" : "Contraseña"} aria-label="Contraseña" value={pass} onInput={(e) => setPass(e.currentTarget.value)} />
-          <button type="submit" class="btn rojo" disabled={busy || !name || !pass}>Entrar</button>
-          <button type="button" class="btn chico" onClick={() => setMode(mode === "rescate" ? "entrar" : "rescate")}>{mode === "rescate" ? "Tengo mi contraseña" : "Olvidé mi contraseña"}</button>
-          <button type="button" class="btn chico" onClick={() => setMode("")}>Volver</button>
-        </form>
-      ) : (
-        <div class="menu">
-          <button type="button" class="btn rojo guia" disabled={busy || on === null} onClick={() => void run(() => app.guest(!on))}>{busy ? "Subiendo la montaña…" : on === null ? "Buscando el mundo…" : "Jugar"}</button>
-          {on ? <button type="button" class="btn" onClick={() => setMode("entrar")}>Ya tengo cuenta</button> : null}
-          {on ? <button type="button" class="btn chico" disabled={busy} onClick={() => void run(() => app.guest(true))}>Practicar sin conexión</button> : null}
-        </div>
-      )}
-      {err ? <p class="malo" role="alert">{err}</p> : null}
-      <p class="legal">{on === false ? "Sin servidor: juegas en práctica local, con vecinos del propio juego." : "Gratis. Sin descargas. Sin compras."}</p>
-    </div>
+    <>
+      <div class="portada">
+        <Logo />
+        <p class="lead">Hace cien inviernos la Bruma se tragó los valles. Queda una montaña, un huevo tibio y tú.</p>
+        {mode ? (
+          <form class="menu" onSubmit={(e) => { e.preventDefault(); void run(() => app.login(name, pass, mode === "rescate" ? code : "")); }}>
+            <input class="campo" autocomplete="username" placeholder="Tu nombre en el juego" aria-label="Nombre" value={name} onInput={(e) => setName(e.currentTarget.value)} />
+            {mode === "rescate" ? <input class="campo" placeholder="Código de rescate" aria-label="Código de rescate" value={code} onInput={(e) => setCode(e.currentTarget.value)} /> : null}
+            <input class="campo" type="password" autocomplete={mode === "rescate" ? "new-password" : "current-password"} placeholder={mode === "rescate" ? "Contraseña nueva" : "Contraseña"} aria-label="Contraseña" value={pass} onInput={(e) => setPass(e.currentTarget.value)} />
+            <button type="submit" class="btn rojo" disabled={busy || !name || !pass}>Entrar</button>
+            <button type="button" class="btn chico" onClick={() => setMode(mode === "rescate" ? "entrar" : "rescate")}>{mode === "rescate" ? "Tengo mi contraseña" : "Olvidé mi contraseña"}</button>
+            <button type="button" class="btn chico" onClick={() => setMode("")}>Volver</button>
+          </form>
+        ) : (
+          <div class="menu">
+            <button type="button" class="btn rojo guia" disabled={busy || on === null} onClick={() => void run(() => app.guest(!on))}>{busy ? "Subiendo la montaña…" : on === null ? "Buscando el mundo…" : "Jugar"}</button>
+            {on ? <button type="button" class="btn" onClick={() => setMode("entrar")}>Ya tengo cuenta</button> : null}
+            {on ? <button type="button" class="btn chico" disabled={busy} onClick={() => void run(() => app.guest(true))}>Practicar sin conexión</button> : null}
+          </div>
+        )}
+        {err ? <p class="malo" role="alert">{err}</p> : null}
+        <p class="legal">{on === false ? "Sin servidor: juegas en práctica local, con vecinos del propio juego." : "Gratis. Sin descargas. Sin compras."} <button type="button" class="enlace" onClick={() => setRules(true)}>Privacidad y reglas</button></p>
+      </div>
+      {rules ? <ReglasPortada close={() => setRules(false)} /> : null}
+    </>
   );
 }
 

@@ -48,7 +48,8 @@ function playwright(): { chromium: { launch(o: object): Promise<Browser> } } {
 /** Lo que se ve y qué botón enciende la guía. Corre dentro de la página. */
 function look() {
   const q = (x: string): Element | null => document.querySelector(x);
-  const vis = (e: Element): boolean => e.getBoundingClientRect().width > 0 && !(e as HTMLButtonElement).disabled;
+  // un letrero que pasa por debajo de la barra se esconde a propósito
+  const vis = (e: Element): boolean => e.getBoundingClientRect().width > 0 && !(e as HTMLButtonElement).disabled && !e.classList.contains("tapado");
   const pick = [".velo", ".final", ".pelea", ".hoja", ".espera", ".yesca", "body"].map((r) => [...document.querySelectorAll(`${r} .guia`)].filter(vis)).find((l) => l.length)?.[0];
   const where = (e: Element): { x: number; y: number; text: string; bad: string } => {
     const r = e.getBoundingClientRect();
@@ -141,6 +142,19 @@ async function session(b: Browser, s: (typeof SIZES)[number], sheets: boolean): 
   await p.goto(`http://127.0.0.1:${PORT}/`);
   await p.waitForSelector(".portada", { timeout: 20_000 });
   await photo("portada");
+  if (sheets) {
+    const why = await press(p, s.touch, ".portada .enlace");
+    if (why) bad.add(`«Privacidad y reglas» en la portada: ${why}`);
+    await p.waitForTimeout(400);
+    const v = await p.evaluate(look);
+    if (!v.velo) bad.add("no abrió la hoja de privacidad desde la portada");
+    for (const x of v.cut) bad.add(`texto cortado «${x}» en privacidad`);
+    for (const x of v.main) bad.add(`botón «${x.text}» ${x.bad} en privacidad`);
+    await photo("privacidad");
+    const no = await press(p, s.touch, ".velo .btn");
+    if (no) bad.add(`«Entendido» en privacidad: ${no}`);
+    await p.waitForTimeout(300);
+  }
   await p.getByRole("button", { name: "Jugar" }).first().click();
   await p.waitForSelector(".velo", { timeout: 20_000 });
   if (sheets) {
@@ -266,6 +280,11 @@ async function tour(p: Page, touch: boolean, bad: Set<string>, photo: (t: string
     if (why) bad.add(`«${t}» en Más: ${why}`);
     await p.waitForTimeout(200);
     await check(t);
+    if (t !== "Ajustes") continue;
+    const no = await press(p, touch, ".hoja .btn", "Privacidad");
+    if (no) bad.add(`«Privacidad y reglas» en Ajustes: ${no}`);
+    await p.waitForTimeout(300);
+    await check("Privacidad y reglas");
   }
   await clear();
   if (await open("Mapa")) {
