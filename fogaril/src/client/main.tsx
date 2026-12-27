@@ -10,6 +10,7 @@ import { Edificio } from "./ui/edificio.tsx";
 import "./ui/estilo.css";
 import { Bottom, MapSide, Signs, Talk, Top } from "./ui/hud.tsx";
 import { Costs, dur, full } from "./ui/kit.tsx";
+import { Libro } from "./ui/libro.tsx";
 import { Buscar, Ejercito, Marcha, Nacar, Sitio } from "./ui/mapa.tsx";
 import { city, hint, leads, map, nav, type Hint } from "./ui/nav.ts";
 import "./ui/pantallas.css";
@@ -35,7 +36,8 @@ function Panels({ h }: { h: Hint | null }) {
     case "marea": return <Marea />;
     case "nacar": return <Nacar />;
     case "mas": return <Mas />;
-    case "buscar": return <Buscar />;
+    case "buscar": return <Buscar seek={p.seek} />;
+    case "libro": return <Libro key={p.u ?? "libro"} tab={p.tab} u={p.u} />;
     case "puerta": return <Puerta />;
   }
 }

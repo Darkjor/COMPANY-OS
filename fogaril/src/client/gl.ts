@@ -29,7 +29,7 @@ void main(){
   float m=smoothstep(.18,.86,a*.45+b*.40+d*.35);
   float r=fb(p*1.9+vec2(-t*.019,t*.008)+a*1.3+vec2(.0,.06))-b;
   vec3 c=mix(lo,hi,m)+hi*clamp(-r*1.9,-.16,.42)*m;
-  if(mode>.5){ float al=smoothstep(.42,.95,m)*.75*mode; o=vec4(c*al,al); return; }
+  if(mode>.001){ float al=smoothstep(.42,.95,m)*.75*mode; o=vec4(c*al,al); return; }
   for(int i=0;i<nL;i++){ vec2 e=(w-L[i].xy)*vec2(1.,1.35); float q=exp(-dot(e,e)/(L[i].z*L[i].z)); c+=vec3(1.,.52,.20)*q*L[i].w*(.35+.65*m); }
   vec2 vg=v-.5; c*=1.-dot(vg,vg)*.55; o=vec4(c,1.);
 }`;

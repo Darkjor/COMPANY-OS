@@ -6,7 +6,7 @@ import { buildBefore } from "../../core/city.ts";
 import { QUESTS, questDone, type Quest } from "../../core/quests.ts";
 import type { Report, Ticket } from "../../core/net.ts";
 import { TROOPS } from "../../core/data.ts";
-import type { BuildingId, City, Cost, KnowId, TroopId } from "../../core/types.ts";
+import type { BuildingId, City, Cost, KnowId, TroopId, UnitId } from "../../core/types.ts";
 import { app } from "../app.ts";
 import { snd } from "../audio/sound.ts";
 import { BattleScene, type Place } from "../render/battle.ts";
@@ -20,7 +20,9 @@ export type Panel =
   | { k: "marcha"; q: number; r: number }
   | { k: "informes"; id?: string }
   | { k: "cordada"; tab?: number }
-  | { k: "ejercito" | "encargos" | "charla" | "rango" | "bolsa" | "ajustes" | "marea" | "nacar" | "mas" | "buscar" | "puerta" };
+  | { k: "libro"; tab?: number; u?: UnitId }
+  | { k: "buscar"; seek?: "camp" | "fogaril" | "ruina" | "senorio" }
+  | { k: "ejercito" | "encargos" | "charla" | "rango" | "bolsa" | "ajustes" | "marea" | "nacar" | "mas" | "puerta" };
 export interface Fight {
   scene: BattleScene;
   title: string;

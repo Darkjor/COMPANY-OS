@@ -11,7 +11,7 @@
 .aviso.quieto { position: static; box-shadow: none; }
 .co-com { color: #d99a2b; } .co-mad { color: #a86a3c; } .co-pie { color: #8d8296; } .co-hie { color: #6d8299; } .co-asc { color: #f0762c; }
 .yesca { position: fixed; z-index: 26; left: 50%; bottom: calc(var(--abajo) + 104px); transform: translateX(-50%); width: min(94vw, 460px); display: flex; gap: 13px; padding: 15px 16px; color: var(--tinta); background: linear-gradient(var(--bruma), var(--bruma2)); border-radius: 8px 28px 8px 28px; box-shadow: 0 12px 40px rgb(0 0 0 / .5), inset 0 1.5px 0 #fff; animation: aparece .2s; }
-.yesca .cara, .yesca img { width: 74px; height: 92px; flex: none; border-radius: 4px 18px; object-fit: cover; }
+.yesca > .cara, .yesca > img { width: 74px; height: 92px; flex: none; border-radius: 4px 18px; object-fit: cover; }
 .yesca .cara { display: grid; place-items: center; background: var(--basalto); color: var(--azafran2); }
 .yesca h3 { font: 700 24px/1 var(--titulo); margin-bottom: 5px; }
 .yesca .regalo { margin: 9px 0 11px; font-size: 14px; }
@@ -54,7 +54,40 @@
   .yesca, .espera { bottom: 124px; }
   .con-hoja .yesca, .con-hoja .espera { left: calc((100vw - 446px) / 2); }
 }
-.alta { background-size: contain, cover !important; background-position: center, center !important; background-repeat: no-repeat; }
+.alta { background-size: contain, cover !important; background-position: center, center !important; background-repeat: no-repeat !important; }
+/* quién le gana a quién */
+.minis { display: inline-flex; gap: 4px; vertical-align: middle; }
+.mini { position: relative; flex: none; width: 26px; height: 30px; border-radius: 2px 8px; overflow: hidden; background: #2a2131 center 20%/cover; background-image: radial-gradient(circle at 50% 42%, #57394a, #221a29 72%); color: #fff; box-shadow: 0 0 0 1px rgb(42 33 49 / .25); }
+.mini.no { filter: grayscale(.9) opacity(.55); }
+.mini .silueta { position: absolute; inset: 0; width: 100%; height: 100%; padding: 4px; }
+.minis.grandes { flex-wrap: wrap; gap: 7px; }
+.minis.grandes .mini { width: 44px; height: 54px; border-radius: 3px 11px; }
+button.mini:hover { filter: brightness(1.15); }
+.rivales { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.rival { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 5px 7px 5px 5px; text-align: left; color: var(--tinta); background: var(--papel); border-radius: var(--escama); box-shadow: 0 0 0 1px rgb(42 33 49 / .1); }
+.rival:hover { background: #fff; }
+.rival .baja { width: 50px; flex: none; }
+.rival b { display: block; font-weight: 650; font-size: 14px; line-height: 1.15; margin-bottom: 4px; }
+.gana-a { display: flex; align-items: center; gap: 5px; color: var(--cardenillo2); }
+.versus { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+.versus b { display: flex; align-items: center; gap: 5px; margin-bottom: 6px; font-weight: 650; font-size: 14px; }
+.si-t { color: var(--cardenillo2); } .no-t { color: var(--cochinilla); }
+.enfrente { display: grid; grid-template-columns: auto 1fr; gap: 9px 12px; align-items: center; }
+.enfrente b { font-size: 14px; font-weight: 650; }
+.enfrente .bajas { grid-template-columns: repeat(auto-fill, 44px); }
+.consejo-t { margin-top: 8px; padding-left: 11px; border-left: 3px solid var(--azafran); font-weight: 550; }
+.exp { white-space: nowrap; }
+/* libro de Yesca */
+.pagina h3 { font: 700 24px/1 var(--titulo); margin-bottom: 6px; }
+.pagina p { line-height: 1.5; user-select: text; -webkit-user-select: text; }
+.pagina.fila { align-items: flex-start; }
+.pagina .sello { width: 30px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 3px 10px; background: var(--basalto); color: #fff; font-weight: 700; font-size: 14px; }
+.apagado { opacity: .68; }
+.retrato-foto { background-position: center 18%; }
+.retrato-foto .figura { width: 78%; transform: translate(-50%, -4%); }
+.retrato-foto:not([style]) { background: radial-gradient(circle at 50% 42%, #57394a, #17111c 74%); }
+.dragona-foto.sombra { filter: brightness(.16) saturate(.3); }
+.tropa.sombra { filter: brightness(.3) saturate(.2); }
 .figura { position: absolute; inset: 0 auto auto 50%; width: 190%; aspect-ratio: 1; transform: translate(-50%, -14%); background-size: 800% 300%; background-position: 0 100%; }
 .baja .figura { transform: translate(-50%, -20%); }
 .tropa, .baja { background-image: radial-gradient(circle at 50% 42%, #57394a, #221a29 72%); }

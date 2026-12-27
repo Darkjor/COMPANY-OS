@@ -21,10 +21,10 @@ const PLAN: [SiteKind, number][][] = [
   [["camp", 4], ["camp", 5], ["camp", 5], ["camp", 6], ["camp", 7], ["fogaril", 4], ["fogaril", 5], ["senorio", 6]],
   [["camp", 8], ["camp", 9], ["camp", 10], ["camp", 12], ["fogaril", 7], ["fogaril", 8], ["senorio", 10], ["galeon", 14]],
 ];
-const PEAKS = ["Peña Tizón", "Diente de Cabra", "Las Tres Hermanas", "Mirador del Sordo", "Collado Frío", "Aguja Vieja", "El Candelero", "Risco Pardo", "La Muela", "Paso de la Loba", "Cuerno Roto", "Alto del Búho", "Peñahueca", "La Cornisa", "Salto del Ciervo", "Roca Madrina", "El Yunque", "Cresta Blanca", "Último Farol"] as const;
-const LORDS = ["Doña Urraca", "Capitán Cárabo", "La Milana", "Los Tordos"] as const;
-const SHIPS = ["El Buen Suceso", "La Viuda", "Santa Marea", "El Perdón", "La Sin Puerto"] as const;
-const RUINS = ["Torre partida", "Capilla sin techo", "Puente de nadie", "Biblioteca hundida", "Molino ahogado", "Puerto alto"] as const;
+const PEAKS = ["Peña Tizón", "Diente de Cabra", "Las Tres Hermanas", "Mirador del Sordo", "Collado Frío", "Aguja Vieja", "El Candelero", "Risco Pardo", "La Muela", "Paso de la Loba", "Cuerno Roto", "Alto del Búho", "Peñahueca", "La Cornisa", "Salto del Ciervo", "Roca Madrina", "El Yunque", "Cresta Blanca", "Último Farol", "Collado del Pan", "Aguja del Rayo", "La Espuela", "Peña Partida", "Alto de las Brasas", "Paso del Mulo", "Cumbre Callada", "La Atalayuela", "Risco del Halcón", "Cuesta Larga", "Pico Tuerto", "La Hoz", "Alto de Siete Vientos"] as const;
+const LORDS = ["Doña Urraca", "Capitán Cárabo", "La Milana", "Los Tordos", "Don Alcaudón", "La Garza Coja", "Los Hermanos Grajo", "Mosén Buitre", "La Abubilla", "El Zorzal", "Doña Corneja", "Los Vencejos", "La Lechuza de Hierro", "Capitana Gavilán", "El Arrendajo", "Las Tres Picazas"] as const;
+const SHIPS = ["El Buen Suceso", "La Viuda", "Santa Marea", "El Perdón", "La Sin Puerto", "La Costurera", "El Buen Regreso", "La Madrugadora", "El Tres Mareas", "La Paciencia", "El Farol de Popa"] as const;
+const RUINS = ["Torre partida", "Capilla sin techo", "Puente de nadie", "Biblioteca hundida", "Molino ahogado", "Puerto alto", "Escuela de la cuesta", "Posada del faro", "Palomar vacío", "Taller de velas"] as const;
 
 const cache = new Map<string, Map<string, Site>>();
 /** Sitios de una región, por celda. */

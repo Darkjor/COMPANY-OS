@@ -324,7 +324,7 @@ export class Game {
           stay = !!o.stay;
         }
       }
-      if (!fighters && !dragon) fail("Los porteadores no pelean. Manda tropa.");
+      if (!fighters) fail(dragon ? `${c.dragon.name} no va sola. Mándala con tropa.` : "Los porteadores no pelean. Manda tropa.");
     } else return fail("Ahí no hay nada que hacer.");
 
     let spd = armyCount(army) ? 99 : 9;
@@ -841,7 +841,7 @@ export class Game {
       if (x) names.push({ name: x.name, tag: x.tag, dmg });
     }
     const P = this.W.prev;
-    return { n: B.n, hp: B.hp, max: B.max, t0: B.t0, t1: B.t1, awake: this.bossUp(), mine: B.dmg[d.uid] ?? 0, tries: d.c.boss.next <= this.now ? BOSS_TRIES : BOSS_TRIES - d.c.boss.used, again: d.c.boss.next, top: names, last: P ? { won: P.won, share: (P.dmg[d.uid] ?? 0) / P.max } : null };
+    return { n: B.n, hp: B.hp, max: B.max, t0: B.t0, t1: B.t1, awake: this.bossUp(), mine: B.dmg[d.uid] ?? 0, left: d.c.boss.next <= this.now ? BOSS_TRIES : BOSS_TRIES - d.c.boss.used, again: d.c.boss.next, top: names, last: P ? { won: P.won, share: (P.dmg[d.uid] ?? 0) / P.max } : null };
   }
 
   /* ------------------------------------------------------------------ Cordadas */
@@ -1102,6 +1102,11 @@ export class Game {
       await this.t.put("rep", x);
     }
     return out;
+  }
+  /** Lo último que un halcón tuyo vio en esa celda. No marca nada como leído. */
+  async spied(d: CityDoc, q: number, r: number): Promise<Report | null> {
+    const l = await this.t.find<Report>("rep", { w: this.W.id, a: d.uid, desc: true, limit: 60 });
+    return l.find((x) => x.d.spy && x.d.at?.[0] === q && x.d.at[1] === r)?.d ?? null;
   }
   async replay(d: CityDoc, id: string): Promise<{ cfg: BattleCfg; orders: Order[] }> {
     const r = await this.t.get<{ cfg: BattleCfg; orders: Order[] }>("rpl", id);

@@ -394,6 +394,32 @@ def limpia_sombra(im, borde=26):
     return Image.fromarray(A.clip(0, 255).astype(np.uint8))
 
 
+def pega_sombra(im, lejos):
+    """Para la muralla: el terreno también se da sombra a sí mismo y deja manchas sueltas. Solo se queda la que toca la obra."""
+    from scipy import ndimage as nd
+    A = np.asarray(im).astype(F)
+    a = A[..., 3] / 255
+    solo = A[..., :3].max(-1) < 40
+    obra = ~solo & (a > 0.35)
+    # motas de otro color lejos de la obra también son sombra
+    n, k = nd.label(nd.binary_dilation(obra, iterations=3))
+    m = np.bincount(n.ravel(), obra.ravel())
+    obra &= np.isin(n, np.flatnonzero(m > m[1:].max() * 0.02)) if k > 1 else True
+    solo = solo | (~obra & (nd.distance_transform_edt(~obra) > 2.5))
+    # sombras que tocan la obra
+    n, _ = nd.label(solo & (a > 0.04) | obra)
+    toca = np.isin(n, np.unique(n[obra]))
+    d = nd.distance_transform_edt(~obra)
+    f = np.clip((lejos - d) / (lejos * 0.72), 0, 1)
+    f = f * f * (3 - 2 * f)
+    # se suaviza sin contar la obra, para que no quede un filo claro alrededor
+    g = lejos * 0.05
+    b = np.where(solo, nd.gaussian_filter(np.where(solo & toca, a, 0) * f, g) / np.maximum(nd.gaussian_filter(solo.astype(F), g), 0.05), a)
+    A[..., 3] = b * 255
+    A[solo, :3] = (18, 12, 24)
+    return Image.fromarray(A.clip(0, 255).astype(np.uint8))
+
+
 def recorta(im, m=3):
     b = im.getchannel("A").point(lambda v: 255 if v > 5 else 0).getbbox()
     return (max(0, b[0] - m), max(0, b[1] - m), min(im.width, b[2] + m), min(im.height, b[3] + m))
@@ -440,6 +466,8 @@ def main_edificio(que, sal, px, tmp, muestras=40):
     bx = recorta(im, 0)
     lim_ = im.crop(bx)
     lim_ = limpia_sombra(lim_, px * 0.02)
+    if b == "muralla":
+        lim_ = pega_sombra(lim_, px * 0.03)
     im.paste(Image.new("RGBA", im.size, (0, 0, 0, 0)))
     im.paste(lim_, bx[:2])
     bx = recorta(im)

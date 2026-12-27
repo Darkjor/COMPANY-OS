@@ -10,7 +10,8 @@ import type { Forecast } from "../../core/battle.ts";
 import { app } from "../app.ts";
 import { snd } from "../audio/sound.ts";
 import { Icon, type IconName } from "./icons.tsx";
-import { Bar, CoinPic, Costs, dur, full, pct, Rows, Sheet, Squad, Sure, Switch, Tell } from "./kit.tsx";
+import { Bar, CoinPic, Costs, dur, full, pct, Rows, Sheet, Sure, Switch, Tell } from "./kit.tsx";
+import { newPages, Rivals } from "./libro.tsx";
 import { follow, hint, leads, nav, type Panel } from "./nav.ts";
 
 export function Forms({ v, set }: { v: FormId; set: (f: FormId) => void }) {
@@ -94,8 +95,8 @@ export function Tide() {
       <p class="nota">De noche la Bruma sube con todo lo que se ahogó. Cada Marea trae más. {c.tide.best ? `Llevas ${c.tide.best} resistidas.` : ""}</p>
       <div class="carta pila">
         <b>Marea {n}</b>
-        <Squad a={tideFoe(n).total} />
-        <div class="fila entre"><Costs c={tideGift(n)} /><span class="nota num">+{full(tideXp(n))} exp.</span></div>
+        <Rivals a={tideFoe(n).total} />
+        <div class="fila entre"><Costs c={tideGift(n)} /><span class="nota num exp">+{full(tideXp(n))} exp.</span></div>
       </div>
       <Forms v={form} set={setForm} />
       <Switch on={dragon} set={setWant} off={!fly}>{fly ? `${c.dragon.name} sale a pelear` : `${c.dragon.name} tiene que descansar`}</Switch>
@@ -192,6 +193,7 @@ export function Mas() {
   const daily = DAILY(s.city).filter((d, i) => !s.city.day.ok[i] && dailyDone(s.city, d)).length;
   const L: [IconName, string, string, Panel, number][] = [
     ["fogaril", "Encargos", "Lo que pide Yesca y los tres de hoy", { k: "encargos" }, daily],
+    ["libro", "El libro de Yesca", "La historia, las criaturas y quién le gana a quién", { k: "libro" }, newPages()],
     ["informe", "Informes", "Batallas, halcones y avisos", { k: "informes" }, s.unread],
     ["marea", "La Marea", s.city.b.fortaleza < 4 ? "Se abre con la Fortaleza en nivel 4" : `La próxima es la ${s.city.tide.best + 1}`, { k: "marea" }, 0],
     ["perla", "Nácar", s.boss.awake ? `Despierta: le queda el ${pct(s.boss.hp / s.boss.max)}` : "Duerme en el fondo", { k: "nacar" }, 0],

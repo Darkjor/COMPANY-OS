@@ -25,6 +25,34 @@ def guarda(im, nombre, q=82, alfa=90):
     return os.path.getsize(p)
 
 
+# hasta dónde puede entrar la Bruma por cada lado de la base (fracción del ancho) sin tapar un solar
+LADO_Y = [0.0, 0.2, 0.34, 0.41, 0.52, 0.58, 0.68, 0.76, 0.86, 1.0]
+LADO_I = [0.17, 0.15, 0.10, 0.035, 0.035, 0.09, 0.10, 0.12, 0.17, 0.2]
+LADO_D = [0.17, 0.13, 0.10, 0.075, 0.055, 0.07, 0.085, 0.12, 0.17, 0.2]
+
+
+def orilla(im, semilla=5):
+    """La base de la ciudad se pierde en la Bruma con lenguas y jirones, no con una línea recta."""
+    from scipy import ndimage as nd
+    A = np.asarray(im.convert("RGBA")).astype(F)
+    H, W = A.shape[:2]
+    rng = np.random.default_rng(semilla)
+
+    def ruido(alto, ancho, suave):
+        m = nd.zoom(rng.random((alto, ancho)).astype(F), (H / alto, W / ancho), order=3)[:H, :W]
+        m = nd.gaussian_filter(m, suave)
+        return (m - m.min()) / (m.max() - m.min())
+    n = 0.6 * ruido(9, 6, 6) + 0.28 * ruido(24, 18, 3) + 0.12 * ruido(70, 56, 1)
+    n = np.clip((n - 0.5) * 2.1 + 0.55, 0, 1)
+    y = np.linspace(0, 1, H)
+    x = np.arange(W) / W
+    for lado, d in ((LADO_I, x), (LADO_D, 1 - x)):
+        tope = np.interp(y, LADO_Y, lado).astype(F)[:, None]
+        t = np.clip((d[None, :] - n * tope) / (0.018 + 0.4 * tope), 0, 1)
+        A[..., 3] *= t * t * (3 - 2 * t)
+    return Image.fromarray(A.clip(0, 255).astype(np.uint8))
+
+
 def aclara(im, k=1.4, g=0.86):
     """Sube medios sin quemar las luces: las hojas de vuelo se ven chicas y sobre campo claro."""
     a = np.asarray(im.convert("RGBA"), F) / 255
@@ -44,7 +72,7 @@ def main(R):
         b = Image.open(fin).convert("RGBA")
         if b.width != FINAL:
             b = b.resize((FINAL, FINAL * 5 // 4), Image.LANCZOS)
-        tot += guarda(b, "ciudad/base", 84)
+        tot += guarda(orilla(b), "ciudad/base", 84)
     for e in [*(x + str(t) for x in EDIF for t in (1, 2, 3)), "andamio1"]:
         for d in ("fin", "prev"):
             p = os.path.join(R, "ciudad", d, e)

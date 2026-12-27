@@ -196,6 +196,10 @@ async function run(g: Game, d: CityDoc, op: string, b: Body, tok: string): Promi
       return await g.fight(d, str(b.id), Array.isArray(b.orders) ? cleanOrders(b.orders) : null);
     case "reports":
       return { reports: await g.reports(d) };
+    case "spied": {
+      const report = await g.spied(d, Math.trunc(num(b.q)), Math.trunc(num(b.r)));
+      return { noState: true, ...(report ? { report } : {}) };
+    }
     case "replay":
       return { noState: true, ...(await g.replay(d, str(b.id))) };
     case "chat":

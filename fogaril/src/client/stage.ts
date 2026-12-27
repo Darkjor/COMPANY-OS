@@ -146,6 +146,7 @@ class Stage {
     const g = this.gl;
     const s = this.scene;
     if (!g || !s) return;
+    g.resize();
     const v = s.view;
     v.W = g.W;
     v.H = g.H;

@@ -47,7 +47,7 @@ export interface Report {
   seen?: boolean;
 }
 export interface Ticket { id: string; k: "puerta" | "marea" | "marcha"; cfg: BattleCfg; until: number; title: string }
-export interface BossView { n: number; hp: number; max: number; t0: number; t1: number; awake: boolean; mine: number; tries: number; again: number; top: { name: string; tag: string; dmg: number }[]; last: { won: boolean; share: number } | null }
+export interface BossView { n: number; hp: number; max: number; t0: number; t1: number; awake: boolean; mine: number; /** Intentos que te quedan hoy. */ left: number; again: number; top: { name: string; tag: string; dmg: number }[]; last: { won: boolean; share: number } | null }
 export interface Me { uid: string; name: string; safe: boolean; q: number; r: number; busy: number; mute: string[]; local?: boolean }
 export interface State {
   now: number;

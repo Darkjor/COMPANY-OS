@@ -10,6 +10,7 @@ import { ART, dragonArt, url } from "../art.ts";
 import { snd } from "../audio/sound.ts";
 import { Icon, type IconName } from "./icons.tsx";
 import { bg, CoinPic, Costs, dur, fmt, full, HexBase } from "./kit.tsx";
+import { newPages } from "./libro.tsx";
 import { city, follow, hint, leads, map, nav, type Hint } from "./nav.ts";
 
 export const YESCA = "Yesca";
@@ -156,7 +157,7 @@ export function Bottom({ h }: { h: Hint | null }) {
           <span>{flip === "map" ? "Mapa" : "Ciudad"}</span>
         </button>
         <Item n="cordada" t="Cordada" k={["cordada", "charla"]} c={s.cor ? s.cor.asks + s.cor.reqs : 0} go={() => nav.open({ k: "cordada" })} hot={lead && h!.btn === "cordada"} />
-        <Item n="mas" t="Más" k={["mas"]} c={s.unread + daily} go={() => nav.open({ k: "mas" })} hot={lead && h!.btn === "marea"} />
+        <Item n="mas" t="Más" k={["mas", "libro"]} c={s.unread + daily + newPages()} go={() => nav.open({ k: "mas" })} hot={lead && h!.btn === "marea"} />
       </nav>
     </div>
   );
@@ -192,7 +193,12 @@ export function Signs({ h }: { h: Hint | null }) {
   useEffect(() => {
     city.place = (b, x, y, z) => {
       const n = at.current.get(b);
-      if (n) n.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+      if (n) {
+        n.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+        // debajo de la barra no se leen ni se pueden tocar
+        const mid = nav.panel && innerWidth >= 860 ? (innerWidth - 446) / 2 : innerWidth / 2;
+        n.classList.toggle("tapado", y < 42 || (y > innerHeight - 100 && Math.abs(x - mid) < 290));
+      }
       const f = z < 0.44;
       if (f !== far.current) {
         far.current = f;

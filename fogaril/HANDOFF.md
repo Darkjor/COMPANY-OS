@@ -6,11 +6,13 @@ Actualizado el 27 de diciembre de 2026.
 
 - El juego completo de punta a punta: portada, despertar, ciudad con sus 13 edificios, mapa, marchas, batallas dirigidas, Marea, Nácar, Cordadas, charla, clasificación, informes con repetición, ajustes y cuentas.
 - Servidor en Node y como función (`api/index.js`), con memoria o Postgres.
-- 44 pruebas en verde; las del servidor también pasan sobre Postgres 16.
+- Quién le gana a quién (`src/core/contras.ts`): sale en el Cuartel, en cada sitio del mapa, al armar un ejército y en el libro de Yesca. `tests/contras.check.ts` lo comprueba peleando: si cambias un número de una unidad y alguna promesa deja de cumplirse, la prueba truena.
+- El libro de Yesca (`src/core/libro.ts`, pantalla `src/client/ui/libro.tsx`): la historia por páginas que se abren jugando, las criaturas y la tropa.
+- Pruebas en verde con `npm run revisa`; las del servidor también corren sobre Postgres 16 con `DATABASE_URL`.
 
 ## Qué falta
 
-1. **Verlo en un navegador de verdad.** Las pantallas se probaron sobre un DOM simulado y las escenas con un dibujante de prueba: la lógica está comprobada, el acomodo de los paneles no se ha visto. Revisar en 390×844 y en computadora, y medir cuadros por segundo en un teléfono modesto.
+1. **Medir en teléfonos de verdad.** Las pantallas ya se revisaron en Chromium a 390×844 y 1440×900 con una partida nueva y una avanzada. Falta un teléfono modesto en la mano y Safari.
 2. **Dibujos.** El juego ya los espera y mientras usa un sustituto:
    - `ret/`: retratos de todas las tropas y enemigos menos arquero y recluta (usa la figura del campo).
    - `uni/golem`: usa la del gigante en gris.
@@ -28,7 +30,18 @@ Actualizado el 27 de diciembre de 2026.
 - Fantasía medieval sin armas de fuego. Nada cargado. Arqueros fuertes a propósito.
 - Nada del juego viejo que lo inspiró: ni nombre, ni arte, ni textos, ni música.
 
+## Cómo se balancea
+
+- `node tools/contras.ts`: tabla completa de tropa contra tropa, contra criaturas y contra capitanes, con el mismo lugar de cada lado.
+- `node tools/campamentos.ts --revisa`: los números exactos de arqueros por nivel (50, 90, 160, 280, 480, 800, 1300, 2100, 3400, 5400, 8500 y 13000). Con uno menos no vuelve nadie, y ningún número menor gana.
+- `npm run balance`: cinco días de un jugador automático.
+
 ## Cambios recientes
+
+- Se vio en un navegador de verdad por primera vez y salió esto, ya corregido: la ciudad quedaba tapada por el velo de Bruma (el sombreador lo pintaba opaco); en computadora las hojas largas dejaban el botón fuera de la pantalla; las cifras de recursos no cabían en el teléfono; y la hoja de Nácar leía al revés los intentos (el servidor manda los que quedan), así que nadie podía pelear con ella.
+- Balance: las alabardas escoltan a los arqueros y bajan lo que vuela, el cuerpo a cuerpo alcanza a medias a lo que vuela, y el fuego de los magos derrite minotauros, gólems y gigantes. Antes un jinete de águila limpiaba campamentos enteros sin que lo tocaran y nadie le ganaba al minotauro.
+- La dragona ya no puede ir sola: esa pelea se perdía en el acto.
+- Al atacar una ciudad que ya vio un halcón, sale un pronóstico con lo que vio.
 
 - El encargo de la Fortaleza nivel 2 va antes del Cuartel nivel 2, porque el Cuartel lo pide. Antes la guía mandaba a una obra bloqueada.
 - La guía ilumina también lo que hay que subir antes («Ir»), y tocar un edificio señalado abre la pestaña que toca.

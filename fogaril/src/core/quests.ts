@@ -49,7 +49,7 @@ export const QUESTS: readonly Quest[] = [
   q("linaje", "De quién es hija", "Brasa, Basalto o Tormenta. Mírale los ojos antes de elegir.", { k: "line" }, { com: 4000, pie: 4000, hie: 3000, asc: 30 }, "nido"),
   q("fort4", "Murallas", "Con cuatro pisos ya tienes algo que perder. Toca amurallar.", b("fortaleza", 4), { com: 6000, mad: 6000, pie: 6000, hie: 3000, asc: 30 }, "b:fortaleza"),
   q("muralla1", "Que se cansen", "Cada piedra de la Muralla es una hora más de sueño.", b("muralla", 1), { pie: 5000, hie: 2500, asc: 20 }, "b:muralla"),
-  q("marea1", "La primera Marea", "Sube de noche y en silencio. Aguanta la primera y te contaré lo que vi en la última.", { k: "tide", n: 1 }, { com: 5000, mad: 5000, asc: 40 }, "marea", { xp: 120 }),
+  q("marea1", "La primera Marea", "Sube de noche y en silencio. Aguanta la primera y te cuento en el libro lo que vi en la última.", { k: "tide", n: 1 }, { com: 5000, mad: 5000, asc: 40 }, "marea", { xp: 120 }),
   q("arqueros160", "Ciento sesenta", "El nivel 3. Mismo truco, más flechas.", c("campL", 3), { com: 6000, mad: 7000, hie: 2500, asc: 25 }, "camp:3"),
   q("alabarda", "Acero largo", "Los sabuesos odian las alabardas. Con razón.", { k: "have", u: "alabardero", n: 40 }, { com: 6000, hie: 4000, asc: 20 }, "tropa:alabardero"),
   q("lit3", "Tres luces", "Con tres fogariles encendidos ya se ve el camino al puerto. Lo que queda del puerto.", { k: "lit", n: 3 }, { com: 9000, mad: 9000, pie: 7000, hie: 5000, asc: 40 }, "beacon"),
@@ -69,7 +69,7 @@ export const QUESTS: readonly Quest[] = [
   q("aguilas", "Primero convencer al águila", "Treinta jinetes. Treinta águilas. Sesenta opiniones.", { k: "have", u: "aguila", n: 30 }, { com: 150000, hie: 90000, asc: 150 }, "tropa:aguila"),
   q("marea15", "Lo que alumbraba el faro", "Con la quince sube la Farera. Apagó su luz la noche en que hacía falta. Yo la vi hacerlo.", { k: "tide", n: 15 }, { com: 180000, mad: 180000, pie: 180000, hie: 130000, asc: 250 }, "marea"),
   q("fort12", "Doce pisos", "Hay quien dice que así de alta era la primera ciudad. La que está abajo.", b("fortaleza", 12), { com: 500000, mad: 500000, pie: 480000, hie: 330000, asc: 300 }, "b:fortaleza"),
-  q("final", "Guardafuegos", "Enciende diez fogariles y mira hacia abajo de noche. Eso que se ve no es la Bruma. Es el camino a casa.", { k: "lit", n: 9 }, { com: 700000, mad: 700000, pie: 700000, hie: 500000, asc: 600 }, "beacon"),
+  q("final", "Guardafuegos", "Enciende nueve fogariles y mira hacia abajo de noche. Eso que se ve no es la Bruma. Es el camino a casa.", { k: "lit", n: 9 }, { com: 700000, mad: 700000, pie: 700000, hie: 500000, asc: 600 }, "beacon"),
 ];
 
 /** Cuánto lleva y cuánto pide un encargo. */

@@ -16,8 +16,8 @@ export const full = (n: number): string => MX.format(Math.floor(n));
 export function fmt(n: number): string {
   const x = Math.floor(n);
   if (x < 10_000) return MX.format(x);
-  if (x < 1_000_000) return `${x < 100_000 ? Math.floor(x / 100) / 10 : Math.floor(x / 1000)} k`;
-  return `${x < 100_000_000 ? Math.floor(x / 100_000) / 10 : Math.floor(x / 1_000_000)} M`;
+  if (x < 1_000_000) return `${x < 100_000 ? Math.floor(x / 100) / 10 : Math.floor(x / 1000)}\u00a0k`;
+  return `${x < 100_000_000 ? Math.floor(x / 100_000) / 10 : Math.floor(x / 1_000_000)}\u00a0M`;
 }
 /** Lo que falta, corto: 45 s, 3:05, 2 h 05 m, 1 d 4 h. */
 export function dur(ms: number): string {
@@ -42,6 +42,8 @@ export function ago(t: number): string {
   if (s < 86_400) return `hace ${Math.floor(s / 3600)} h`;
   return `hace ${Math.floor(s / 86_400)} d`;
 }
+/** Distancia en el mapa. */
+export const cells = (n: number): string => `${full(n)} ${n === 1 ? "celda" : "celdas"}`;
 export const pct = (x: number, d = 0): string => `${(x * 100).toFixed(d)}%`;
 export const ROLE_ICON: Record<Role, IconName> = { carga: "carga", linea: "espada", tiro: "arco", monta: "monta", apoyo: "marea", mole: "mole", aire: "aire", jefe: "jefe" };
 

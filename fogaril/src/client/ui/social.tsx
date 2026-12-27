@@ -1,12 +1,15 @@
 /** Hojas de la gente: Cordadas, charla, clasificación e informes. */
 import { useEffect, useRef, useState } from "preact/hooks";
-import { armyCount, BUILDINGS, LINES, STAGES, stageOf } from "../../core/data.ts";
+import { armyCount, BUILDINGS, LINES, STAGES, stageOf, TROOPS } from "../../core/data.ts";
 import { ROLES, type CorRow, type CorView, type Msg, type RankRow, type Report } from "../../core/net.ts";
 import type { BuildingId } from "../../core/types.ts";
 import { app } from "../app.ts";
 import { snd } from "../audio/sound.ts";
 import { Icon, type IconName } from "./icons.tsx";
 import { ago, Costs, dur, fmt, full, Rows, Sheet, Squad, Sure, Switch, Tell } from "./kit.tsx";
+import { advise } from "../../core/contras.ts";
+import { RUINS } from "../../core/libro.ts";
+import { list, Rivals, RIVALS_KEY } from "./libro.tsx";
 import { nav, placeAt } from "./nav.ts";
 
 const who = (x: { name: string; tag?: string }): string => `${x.tag ? `[${x.tag}] ` : ""}${x.name}`;
@@ -213,22 +216,8 @@ export function Rango() {
 
 /* -------------------------------------------------------------------- informes */
 
-const STORY = [
-  "En la pared alguien llevó la cuenta de los días. Se detiene en un número alto y luego dice: “ya no cuento, ya canto”.",
-  "Una mesa puesta para nueve. Los platos siguen limpios. La silla más chica está mirando a la ventana.",
-  "Encontraron un cuaderno de recetas. Todas llevan ajo. La última dice solo: “con lo que haya”.",
-  "Hay una campana sin badajo. Se lo quitaron para que no sonara sola. Tu gente jura que la oyó.",
-  "Bajo el piso, cartas atadas con hilo rojo. Todas empiezan igual: “Yesca, si ves luz, soy yo”.",
-  "Un telar con la pieza a medias. El dibujo es una dragona blanca rodeada de velas. Falta la cara.",
-  "Una escuela. En el pizarrón, una pregunta sin borrar: “¿Qué hace el fuego cuando nadie lo mira?”.",
-  "Encontraron remos en lo alto de una montaña. Nadie quiso hacer la pregunta.",
-  "Una jaula grande abierta desde adentro. En el suelo, escamas color perla, de las que ya no hay.",
-  "Un mapa del valle antes de la Bruma. Hay un camino que baja de la montaña al mar. Alguien lo repasó con el dedo hasta gastarlo.",
-  "Un fogaril pequeño, de juguete. Todavía tiene cera. Tu gente lo dejó encendido al salir.",
-  "La última página del último libro: “No se apagó. Se guardó. Díganle que la estoy esperando abajo”.",
-];
 const ICON: Record<Report["k"], [IconName, string]> = { win: ["espada", "oro"], lose: ["alto", "rojo"], def: ["escudo", "verde"], saqueo: ["alto", "rojo"], halcon: ["halcon", "verde"], marea: ["marea", ""], nacar: ["perla", "verde"], nota: ["info", ""] };
-export const storyOf = (t = ""): string => (t.startsWith("ruina:") ? STORY[Number(t.slice(6)) % STORY.length]! : t === "luz" ? "La torre volvió a encenderse. Desde tu ciudad se ve." : t === "win" || t === "lose" ? "" : t);
+export const storyOf = (t = ""): string => (t.startsWith("ruina:") ? RUINS[Number(t.slice(6)) % RUINS.length]! : t === "luz" ? "La torre volvió a encenderse. Desde tu ciudad se ve." : t === "win" || t === "lose" ? "" : t);
 const headOf = (r: Report): string => {
   const win = r.k === "win" || r.text === "win" || r.k === "def";
   if (r.k === "halcon") return `Halcón a ${r.title}`;
@@ -242,11 +231,14 @@ const headOf = (r: Report): string => {
 export function Toll({ r }: { r: Report }) {
   const dead = armyCount(r.dead ?? {});
   const hurt = armyCount(r.hurt ?? {});
+  const lost = r.k === "lose" || (r.k === "marea" && r.text === "lose");
+  const best = lost && r.foe ? advise(r.foe).slice(0, 2) : [];
   return (
     <div class="pila">
       {storyOf(r.text) ? <p>{storyOf(r.text)}</p> : null}
       {r.sent && armyCount(r.sent) ? <div><b>{r.k === "def" || r.k === "saqueo" ? "Llegaron" : "Pelearon"}</b><Squad a={r.sent} dead={r.k === "def" || r.k === "saqueo" ? undefined : r.dead} hurt={r.k === "def" || r.k === "saqueo" ? undefined : r.hurt} /></div> : null}
       {r.foe && armyCount(r.foe) ? <div><b>Enfrente</b><Squad a={r.foe} dead={r.foeDead} /></div> : null}
+      {lost && best.length ? <Tell n="ojo" c="oro">Contra ellos sirven más: {list(best.map((u) => TROOPS[u].name.toLowerCase()))}. O los arqueros justos, que el pronóstico te dice cuántos son.</Tell> : null}
       {dead || hurt ? <Tell n="cruz" c={dead ? "rojo" : ""}>{dead ? `Cayeron ${full(dead)}. ` : ""}{hurt ? `${full(hurt)} llegaron a la Enfermería.` : ""}</Tell> : null}
       {r.loot && Object.keys(r.loot).length ? <div class="fila entre"><b>{r.k === "saqueo" ? "Se llevaron" : "Botín"}</b><Costs c={r.loot} /></div> : null}
       <Rows l={[!!r.xp && ["Experiencia", `+${full(r.xp)}`], !!r.dmg && ["Daño a Nácar", full(r.dmg)], r.dragon !== undefined && ["Salud de tu dragona", `${Math.round(r.dragon * 100)}%`]]} />
@@ -276,7 +268,7 @@ export function Informes({ id }: { id?: string | undefined }) {
           <div class="pila bloque">
             {r.text ? <Tell n="ojo">{r.text}</Tell> : null}
             <div><b>En sus almacenes</b><Costs c={y.bag} /><p class="nota chica">Tiene a salvo {full(y.safe)} de cada uno.</p></div>
-            {y.troops ? <div><b>En casa</b><Squad a={y.troops} /></div> : null}
+            {y.troops ? <div class="pila"><b>En casa</b><Rivals a={y.troops} />{armyCount(y.troops) ? <p class="nota chica">{RIVALS_KEY}</p> : null}</div> : null}
             {y.dragon ? <Tell n="dragona">{STAGES[stageOf(y.dragon.lvl)]!.name} de nivel {y.dragon.lvl}{y.dragon.line ? `, ${LINES[y.dragon.line].name.toLowerCase()}` : ""}. {y.dragon.home ? "Está en su nido." : "Anda fuera."}</Tell> : null}
             {y.b ? <Rows l={(Object.keys(y.b) as BuildingId[]).filter((b) => y.b![b]).map((b) => [BUILDINGS[b].name, `Nivel ${y.b![b]}`])} /> : null}
           </div>

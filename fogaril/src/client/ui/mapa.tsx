@@ -1,12 +1,13 @@
 /** Hojas del mapa: qué hay en una celda, a quién mandas, tus ejércitos, el buscador y Nácar. */
-import { useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { forecast, type BattleCfg, type Forecast } from "../../core/battle.ts";
-import { bonus, litBonus, litFull, power, roomMax, roomUsed } from "../../core/city.ts";
+import { bonus, litBonus, litFull, newCity, power, roomMax, roomUsed } from "../../core/city.ts";
+import { advise } from "../../core/contras.ts";
 import { armyCount, COIN_NAME, isTroop, marchMax, TROOP_IDS, TROOPS } from "../../core/data.ts";
 import { dist, key } from "../../core/hex.ts";
-import type { MarchKind } from "../../core/net.ts";
-import type { Army, FormId, TroopId } from "../../core/types.ts";
-import { bossCfg, BOSS_TRIES, canFly, garrisonCfg, guard, loadOf, mySide, ruinGift, siteCfg, siteLoot, siteXp } from "../../core/war.ts";
+import type { MarchKind, Report } from "../../core/net.ts";
+import type { Army, City, FormId, TroopId, UnitId } from "../../core/types.ts";
+import { bossCfg, BOSS_SPARE, canFly, garrisonCfg, guard, loadOf, mySide, pvpCfg, ruinGift, siteCfg, siteLoot, siteXp } from "../../core/war.ts";
 import { BOSS_MARCH, inReach, marchSecs, reachOf, scoutSecs, type Site } from "../../core/world.ts";
 import { NO_MODS } from "../../core/battle.ts";
 import { bagSum } from "../../core/data.ts";
@@ -15,7 +16,8 @@ import { ART, dragonArt, url } from "../art.ts";
 import { snd } from "../audio/sound.ts";
 import { Forms, Omen } from "./casa.tsx";
 import { Icon } from "./icons.tsx";
-import { Bar, bg, Costs, dur, Face, fmt, full, pct, Rows, Sheet, Slide, span, Squad, Sure, Switch, tall, Tell } from "./kit.tsx";
+import { ago, Bar, bg, cells, Costs, dur, Face, fmt, full, pct, Rows, Sheet, Slide, span, Squad, Sure, Switch, tall, Tell } from "./kit.tsx";
+import { Minis, Rivals, RIVALS_KEY } from "./libro.tsx";
 import { isDown, leads, map, nav, near, type Hint } from "./nav.ts";
 
 const SAY: Record<string, string> = {
@@ -45,7 +47,7 @@ export function Sitio({ q, r, h }: { q: number; r: number; h: Hint | null }) {
     if (mine) {
       return (
         <Sheet title={s.me.name} lvl={`Fortaleza ${c.b.fortaleza}`} art={art} short foot={<button type="button" class="btn rojo ancho" onClick={() => nav.go("city")}>Entrar a mi ciudad</button>}>
-          <Rows l={[["Poder", full(power(c))], ["Tu luz llega a", `${reachOf(c)} celdas`], c.shield > now && ["Tregua", dur(c.shield - now)]]} />
+          <Rows l={[["Poder", full(power(c))], ["Tu luz llega a", cells(reachOf(c))], c.shield > now && ["Tregua", dur(c.shield - now)]]} />
         </Sheet>
       );
     }
@@ -64,7 +66,7 @@ export function Sitio({ q, r, h }: { q: number; r: number; h: Hint | null }) {
         }
       >
         <div class="pila">
-          <Rows l={[["Poder", V.pow ? full(V.pow) : "Sin datos"], ["Distancia", `${far} celdas`], !ally && ["Vuelo del halcón", span(scoutSecs(far, bonus(c, "cetreria")) * 1000)]]} />
+          <Rows l={[["Poder", V.pow ? full(V.pow) : "Sin datos"], ["Distancia", cells(far)], !ally && ["Vuelo del halcón", span(scoutSecs(far, bonus(c, "cetreria")) * 1000)]]} />
           {ally ? <Tell n="cordada" c="verde">Es de tu Cordada. No se atacan entre ustedes.</Tell> : null}
           {V.bot && !ally ? <Tell n="info">Esta ciudad la gobierna el mundo, no una persona.</Tell> : null}
           {calm ? <Tell n="escudo">Está en tregua por {dur(V.shield - now)}.</Tell> : null}
@@ -112,8 +114,8 @@ export function Sitio({ q, r, h }: { q: number; r: number; h: Hint | null }) {
         {seen ? <Tell n="si" c="verde">Ya la exploraste.</Tell> : null}
         {own ? <Tell n="fogaril" c={mine ? "oro" : friend ? "verde" : "rojo"}>{mine ? "Es tuyo." : `Lo tiene ${own.tag ? `[${own.tag}] ` : ""}${own.name}.`}</Tell> : null}
         {S.res ? <Rows l={[[`Más ${COIN_NAME[S.res].toLowerCase()} por hora`, `+${pct(litBonus(S.l))}`]]} /> : null}
-        {!own && S.k !== "ruina" && S.k !== "cumbre" ? <div><b>{S.k === "fogaril" ? "Lo cuidan" : "Quién está"}</b><Squad a={guard(S).army} /></div> : null}
-        {loot && !seen ? <div class="fila entre"><Costs c={loot} />{S.k === "ruina" ? null : <span class="nota num chica">+{full(siteXp(S))} exp.</span>}</div> : null}
+        {!own && S.k !== "ruina" && S.k !== "cumbre" ? <div class="pila"><b>{S.k === "fogaril" ? "Lo cuidan" : "Quién está"}</b><Rivals a={guard(S).army} /><p class="nota chica">{RIVALS_KEY}{guard(S).wall ? " Tienen muralla: primero hay que tirarla." : ""}</p></div> : null}
+        {loot && !seen ? <div class="fila entre"><Costs c={loot} />{S.k === "ruina" ? null : <span class="nota num chica exp">+{full(siteXp(S))} exp.</span>}</div> : null}
         {posts.map((p) => (
           <div key={p.id} class="pila">
             <b>{p.mine ? "Tu guardia" : `Guardia de ${p.who}`}</b>
@@ -127,6 +129,29 @@ export function Sitio({ q, r, h }: { q: number; r: number; h: Hint | null }) {
 }
 
 /* ---------------------------------------------------------------------- marcha */
+
+/** La ciudad que alcanzó a ver un halcón, para calcular la pelea. */
+function cityOf(y: NonNullable<Report["spy"]>): City {
+  const c = newCity(0);
+  Object.assign(c.b, y.b ?? {});
+  c.troops = Object.fromEntries(Object.entries(y.troops ?? {}).filter(([u]) => isTroop(u as UnitId))) as City["troops"];
+  if (y.dragon) Object.assign(c.dragon, { born: true, lvl: y.dragon.lvl, line: y.dragon.line, out: !y.dragon.home });
+  return c;
+}
+/** Quién espera del otro lado y qué tropas sirven más contra todos ellos juntos. */
+function Facing({ a }: { a: Army }) {
+  return (
+    <div class="bloque carta enfrente">
+      <b>Enfrente</b><Squad a={a} />
+      <b class="si-t">Sirven más</b><Minis l={advise(a).slice(0, 4)} big />
+    </div>
+  );
+}
+/** Lo que se le haría a Nácar. */
+function Hit({ f }: { f: Forecast }) {
+  const n = armyCount(f.dead);
+  return <Tell n="perla" c="verde">Le harías cerca de {full(f.boss)} de daño.{n ? ` Caen ${full(n)} y ${pct(BOSS_SPARE)} se salva.` : " Vuelven todos."}</Tell>;
+}
 
 const FIGHTERS = TROOP_IDS.filter((u) => u !== "porteador");
 const speed = (a: Army): number => Object.keys(a).reduce((m, u) => (isTroop(u) && (a[u] ?? 0) > 0 ? Math.min(m, TROOPS[u].spd) : m), 9);
@@ -148,11 +173,20 @@ export function Marcha({ q, r, h }: { q: number; r: number; h: Hint | null }) {
   const [direct, setDirect] = useState(false);
   const [busy, set] = useState(false);
   const dragon = wantD && fly;
+  // lo último que vio un halcón en esa ciudad
+  const [spy, setSpy] = useState<Report | null | undefined>(undefined);
+  useEffect(() => {
+    if (kind === "ciudad") void app.op("spied", { q, r }, true).then((x) => setSpy(x.report ?? null));
+  }, [q, r]);
+  const seen = kind === "ciudad" && spy?.spy?.troops ? spy.spy : null;
+  const foes: Army | null = stay || kind === "ruina" || !S ? seen?.troops ?? null : pve ? guard(S).army : null;
   const cfgOf = (a: Army, d: boolean): BattleCfg | null => {
-    if (!S || stay) return null;
+    if (stay) return null;
     const me = mySide(c, a, form, d);
+    if (seen) return pvpCfg(s.world.seed, me, cityOf(seen), {});
+    if (!S) return null;
     if (pve) return siteCfg(s.world.seed, me, S);
-    if (kind === "nacar") return bossCfg(s.world.seed, me, s.boss.hp, s.boss.n);
+    if (kind === "nacar") return bossCfg(s.world.seed, me, s.boss.mine ? s.boss.hp : 1e9, s.boss.n);
     if (kind === "fogaril") return garrisonCfg(s.world.seed, me, { army: { recluta: 14 * S.l ** 2, arquero: 9 * S.l ** 2 }, mods: NO_MODS, form: "muro", dragon: null });
     return null;
   };
@@ -181,12 +215,13 @@ export function Marcha({ q, r, h }: { q: number; r: number; h: Hint | null }) {
     return n ? { ...a, porteador: n } : a;
   };
   const [army, setArmy] = useState<Army>(() => enough(dragon));
-  const have = TROOP_IDS.filter((u) => (c.troops[u] ?? 0) > 0);
+  // primero quien pelea; los porteadores al final
+  const have = [...FIGHTERS, "porteador" as const].filter((u) => (c.troops[u] ?? 0) > 0);
   const fighters = armyCount(army) - (army.porteador ?? 0);
   const f: Forecast | null = useMemo(() => {
-    const cfg = fighters || dragon ? cfgOf(army, dragon) : null;
-    return cfg && kind !== "nacar" ? forecast(cfg) : null;
-  }, [JSON.stringify(army), dragon, form]);
+    const cfg = fighters ? cfgOf(army, dragon) : null;
+    return cfg ? forecast(cfg) : null;
+  }, [JSON.stringify(army), dragon, form, spy]);
   const far = dist(s.me.q, s.me.r, q, r);
   const secs = kind === "nacar" ? BOSS_MARCH : marchSecs(far, speed(army), kind === "ciudad", bonus(c, "marcha"));
   const load = loadOf(c, army, dragon);
@@ -207,13 +242,15 @@ export function Marcha({ q, r, h }: { q: number; r: number; h: Hint | null }) {
   const pick = (u: TroopId, n: number): void => setArmy({ ...army, [u]: n });
   return (
     <Sheet
-      title={stay ? "Mandar refuerzo" : kind === "ruina" ? "Explorar" : "Armar el ejército"} lvl={S?.l && kind !== "ruina" ? `${KIND[kind] ?? ""} ${S.l}` : undefined}
+      title={stay ? "Mandar refuerzo" : kind === "ruina" ? "Explorar" : "¿Quién va?"} lvl={S?.l && kind !== "ruina" ? `${KIND[kind] ?? ""} ${S.l}` : undefined}
       foot={
         <div class="pila">
-          {kind === "ciudad" ? <Tell n="halcon" c="oro">No sabes qué te espera ahí. Un halcón antes de atacar sale barato.</Tell> : null}
-          {f ? <Omen f={f} /> : null}
+          {kind === "ciudad" && spy !== undefined && !seen ? <Tell n="halcon" c="oro">{spy ? "Tu halcón no alcanzó a contar a su tropa. Sube tu Atalaya o ve con cuidado." : "No sabes qué te espera ahí. Un halcón antes de atacar sale barato."}</Tell> : null}
+          {!fighters && out < top && have.length ? <Tell n="bota">{dragon ? `Elige quién va con ${c.dragon.name}. Sola no pelea.` : "Elige quién va."}</Tell> : null}
+          {f ? kind === "nacar" ? <Hit f={f} /> : <Omen f={f} /> : null}
+          {f && seen ? <p class="nota chica">Es un cálculo con lo que tu halcón vio {ago(spy!.t)}. Desde entonces pudo cambiar.</p> : null}
           {f && kind === "fogaril" && own ? <p class="nota chica">Es un cálculo con la guardia mínima; puede haber más gente.</p> : null}
-          <button type="button" class={`btn rojo ancho ${guide && f?.win ? "guia" : ""}`} disabled={busy || out >= top || (!fighters && !dragon)} onClick={() => void go()}>
+          <button type="button" class={`btn rojo ancho ${guide && f?.win ? "guia" : ""}`} disabled={busy || out >= top || !fighters} onClick={() => void go()}>
             <Icon n="bota" s={20} />
             {out >= top ? `Ya tienes fuera ${top === 1 ? "tu ejército" : `${top} ejércitos`}` : `Salir · ${dur(secs * 1000)}`}
           </button>
@@ -225,6 +262,7 @@ export function Marcha({ q, r, h }: { q: number; r: number; h: Hint | null }) {
         <button type="button" class="btn claro chico" onClick={() => setArmy(Object.fromEntries(have.map((u) => [u, c.troops[u]!])) as Army)}>Todos</button>
         <button type="button" class="btn claro chico" onClick={() => setArmy({})}>Nadie</button>
       </div>
+      {foes && armyCount(foes) ? <Facing a={foes} /> : null}
       {fly ? (
         <div class="bloque carta fila">
           <span class="mini-dragona" style={bg(url(`dra/${dragonArt(c.dragon)}_retrato`))} />
@@ -295,9 +333,17 @@ export function Ejercito() {
 /* -------------------------------------------------------------------- buscador */
 
 type Seek = "camp" | "fogaril" | "ruina" | "senorio";
-export function Buscar() {
+/** Lo que conviene saber de un sitio en una línea. */
+const inside = (x: Site): string => {
+  if (isDown(x)) return "Vacío por ahora";
+  if (x.res) return `Da ${COIN_NAME[x.res].toLowerCase()}`;
+  if (x.k === "ruina") return "Guarda algo para el libro";
+  const a = guard(x).army;
+  return `${full(armyCount(a))} adentro${guard(x).wall ? " y muralla" : ""}`;
+};
+export function Buscar({ seek }: { seek?: Seek | undefined }) {
   const s = app.s!;
-  const [k, setK] = useState<Seek>("camp");
+  const [k, setK] = useState<Seek>(seek ?? "camp");
   const all = near((x) => x.k === k && !(k === "ruina" && s.city.ruins.includes(key(x.q, x.r))) && !(k === "fogaril" && map.sites.get(key(x.q, x.r))?.own?.uid === s.me.uid));
   const levels = [...new Set(all.map((x) => x.l))].sort((a, b) => a - b);
   const [l, setL] = useState(0);
@@ -318,8 +364,9 @@ export function Buscar() {
         {list.map((x) => (
           <button key={key(x.q, x.r)} type="button" class="renglon" onClick={() => nav.site(x.q, x.r)}>
             <span class="sello"><b class="num">{k === "ruina" ? "?" : x.l}</b></span>
-            <span class="crece"><b>{x.name}</b><small class="linea">{isDown(x) ? "Vacío por ahora" : x.res ? `Da ${COIN_NAME[x.res].toLowerCase()}` : KIND[x.k]}</small></span>
-            <span class="num nota">{dist(s.me.q, s.me.r, x.q, x.r)} celdas</span>
+            <span class="crece"><b>{x.name}</b><small class="linea">{inside(x)} · {cells(dist(s.me.q, s.me.r, x.q, x.r))}</small></span>
+            {k === "camp" || k === "senorio" ? isDown(x) ? null : <Minis l={advise(guard(x).army).slice(0, 2)} /> : null}
+            <Icon n="der" s={18} />
           </button>
         ))}
         {list.length ? null : <p class="vacio">Tu luz todavía no alcanza ninguno.</p>}
@@ -333,7 +380,7 @@ export function Buscar() {
 export function Nacar() {
   const b = app.s!.boss;
   const now = app.now();
-  const left = BOSS_TRIES - b.tries;
+  const left = b.left;
   return (
     <Sheet
       title="Nácar, la Dragona Ahogada"
@@ -343,6 +390,7 @@ export function Nacar() {
       <div class="bloque pila">
         {b.awake ? <Bar v={b.hp / b.max} c="roja" text={`${full(b.hp)} de ${full(b.max)}`} /> : <Tell n="luna">Duerme en el fondo. Todo el mundo tiene tiempo de prepararse.</Tell>}
         <p class="nota">Es de todos: cada golpe del mundo entero le baja la misma vida. El premio depende de cuánto hiciste tú.</p>
+        <Tell n="espada" c="oro">Magos, caballeros y tu dragona son quienes más daño le hacen. <Minis l={["mago", "caballero"]} /></Tell>
         <Rows l={[["Tu daño", full(b.mine)], b.awake && ["Vuelve a hundirse en", dur(b.t1 - now)], b.last && ["La última vez", b.last.won ? "La vencieron" : "Se escapó"]]} />
       </div>
       {b.top.length ? <div class="bloque"><h3>Quién le ha pegado más</h3><div class="lista">{b.top.map((x, i) => <div key={x.name} class="renglon"><span class={`sello ${i ? "" : "oro"}`}><b class="num">{i + 1}</b></span><b class="crece">{x.tag ? `[${x.tag}] ` : ""}{x.name}</b><span class="num">{fmt(x.dmg)}</span></div>)}</div></div> : null}

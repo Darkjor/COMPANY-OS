@@ -280,6 +280,9 @@ describe("guerra entre ciudades", () => {
     await a.do("sync");
     const spy = await a.last();
     expect([spy.k, spy.spy!.troops]).toEqual(["halcon", { recluta: 60 }]);
+    // al armar el ataque se recuerda lo que vio el halcón, y solo quien lo mandó puede leerlo
+    expect(((await a.do("spied", at)) as unknown as { report: Report }).report.spy!.troops).toEqual({ recluta: 60 });
+    expect((await b.do("spied", at)).report).toBeUndefined();
     expect((await a.do("send", { ...at, army: { arquero: 900, alabardero: 300, porteador: 100 } })).err).toBeUndefined();
     await b.do("sync");
     expect(b.s.incoming[0]!.size).toBe(1300);
@@ -330,6 +333,16 @@ describe("Marea y Nácar", () => {
     expect(p.s.city.tide.best).toBe(1);
     expect((await p.do("home", { w: "marea" })).err).toMatch(/todavía no/);
   });
+  it("la dragona no va sola a ninguna pelea", async () => {
+    const p = await new Player().join();
+    await p.cmd({ t: "hatch", name: "Ascua" });
+    await p.cheat((c) => ((c.c.gate = 1), (c.troops = { arquero: 50, porteador: 5 })));
+    expect((await p.do("send", { ...p.near("camp", 1), army: {}, dragon: true })).err).toMatch(/no va sola/);
+    expect((await p.do("send", { ...p.near("camp", 1), army: { porteador: 5 }, dragon: true })).err).toMatch(/no va sola/);
+    expect((await p.do("send", { q: 0, r: 0, army: {}, dragon: true })).err).toMatch(/dragona sola/);
+    expect(p.s.boss.left).toBe(3);
+    expect(p.s.marches).toHaveLength(0);
+  });
   it("Nácar es de todos: el daño se suma y paga a quien peleó", async () => {
     const a = await new Player().join();
     const b = await new Player().join();
@@ -345,7 +358,7 @@ describe("Marea y Nácar", () => {
     expect(a.s.boss.awake).toBe(true);
     expect(a.s.boss.hp).toBeLessThan(a.s.boss.max);
     expect(a.s.boss.top.length).toBe(2);
-    expect(a.s.boss.tries).toBe(2);
+    expect(a.s.boss.left).toBe(2);
     now += 80 * HOUR;
     await a.do("sync");
     expect(a.s.boss.last!.share).toBeGreaterThan(0.05);

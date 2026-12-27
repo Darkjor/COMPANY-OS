@@ -11,8 +11,9 @@ import { app } from "../app.ts";
 import { ART, buildingArt, dragonArt, url } from "../art.ts";
 import { snd } from "../audio/sound.ts";
 import { Icon } from "./icons.tsx";
-import { Bar, bg, Costs, dur, Face, fmt, full, Next, pct, ROLE_ICON, roleOf, Rows, Rush, Sheet, Slide, span, Squad, Sure, tall, Tell } from "./kit.tsx";
+import { Bar, bg, cells, Costs, dur, Face, fmt, full, Next, pct, ROLE_ICON, roleOf, Rows, Rush, Sheet, Slide, span, Squad, Sure, tall, Tell } from "./kit.tsx";
 import { Tide } from "./casa.tsx";
+import { Stats, Versus } from "./libro.tsx";
 import { leads, nav, type Hint, type Panel } from "./nav.ts";
 
 type P = Extract<Panel, { k: "edificio" }>;
@@ -60,11 +61,11 @@ function effects(c: City, b: BuildingId): [string, string, string | null][] {
     case "nido": return [row("Hasta dónde crece tu dragona", (x) => `Nivel ${dragonCap(x)}`), row("Sana por completo en", (x) => span(dragonRest(x)))];
     case "fortaleza": return [row("Tope de los demás edificios", (x) => `Nivel ${x}`), row("Lugar para tropa", (x) => full(fortRoom(x))), row("Ejércitos fuera a la vez", (x) => String(marchMax(x))), row("Fogariles que puedes tener", (x) => String(litMax(x))), row("Cuadrillas de obra", (x) => String(crewsAt(x)))];
     case "casas": return [row("Lugar para tropa", (x) => full(houseAt(x)))];
-    case "cuartel": return [row("Velocidad de entreno", (x) => `+${pct(0.14 * (x - 1))}`)];
-    case "academia": return [row("Velocidad de estudio", (x) => `+${pct(0.04 * (x - 1))}`), row("Tope de investigación", (x) => `Nivel ${maxKnow(x)}`)];
+    case "cuartel": return [row("Velocidad de entreno", (x) => (x > 1 ? `+${pct(0.14 * (x - 1))}` : "Normal"))];
+    case "academia": return [row("Velocidad de estudio", (x) => (x > 1 ? `+${pct(0.04 * (x - 1))}` : "Normal")), row("Tope de investigación", (x) => `Nivel ${maxKnow(x)}`)];
     case "almacen": return [row("Cabe de cada recurso", (x) => full(storeAt(x))), row("A salvo de saqueos", (x) => full(vaultAt(x)))];
     case "enfermeria": return [row("Caídos que se salvan", (x) => pct(saveAt(x))), row("Camas", (x) => full(bedsAt(x)))];
-    case "atalaya": return [row("Alcance extra en el mapa", (x) => `${Math.floor(x / 2)} celdas`), row("Aviso de ataque", (x) => (x >= 5 ? "Quién y cuántos" : x >= 3 ? "Quién y si trae dragona" : "Quién"))];
+    case "atalaya": return [row("Alcance extra en el mapa", (x) => cells(Math.floor(x / 2))), row("Aviso de ataque", (x) => (x >= 5 ? "Quién y cuántos" : x >= 3 ? "Quién y si trae dragona" : "Quién"))];
     case "muralla": return [row("Resistencia", (x) => full(wallHpAt(x))), row("Daño de las ballestas", (x) => `${full(wallDpsAt(x))} por s`)];
     default: return [];
   }
@@ -143,7 +144,6 @@ function work(c: City, b: BuildingId, guide: Hint | null): View {
 
 /* --------------------------------------------------------------------- cuartel */
 
-const BEST = { hp: 1600, dps: 86, rng: 16, spd: 7 };
 function drill(c: City, p: P, guide: Hint | null, pick: { u: TroopId; n: number } | null, setPick: (x: { u: TroopId; n: number }) => void): View {
   const now = app.now();
   const u = p.u ?? (trainBlock(c, "arquero") ? "recluta" : "arquero");
@@ -192,12 +192,9 @@ function drill(c: City, p: P, guide: Hint | null, pick: { u: TroopId; n: number 
         <div class="bloque carta">
           <h3 class="titulo">{D.name}</h3>
           <p class="nota chica">{roleOf(u)}. {D.desc}</p>
-          <div class="medidas">
-            {([["Vida", D.hp, BEST.hp], ["Daño", D.dps, BEST.dps], ["Alcance", D.rng, BEST.rng], ["Paso", D.spd, BEST.spd]] as [string, number, number][]).map(([t, x, m]) => (
-              <div key={t} class="medida"><span>{t}</span><Bar v={Math.sqrt(x / m)} /><b class="num">{x}</b></div>
-            ))}
-          </div>
-          <p class="bloque">{D.tip}</p>
+          <p class="consejo-t">{D.tip}</p>
+          <Versus u={u} />
+          <div class="bloque"><Stats u={u} /></div>
           <p class="nota chica">Ocupa {D.room === 1 ? "un lugar" : `${D.room} lugares`} y carga {full(D.load)}.</p>
         </div>
       </>
@@ -435,7 +432,7 @@ function dragon(c: City, guide: Hint | null, name: string | null, setName: (s: s
         </div>
         <button type="button" class={`btn rojo ${guide?.btn === "comer" && full5 ? "guia" : ""}`} disabled={!full5 || !canPay(c.bag, food)} onClick={() => app.do({ t: "feed" }) && snd.play("dragona")}>
           <Icon n="carne" s={20} />
-          {d.out ? "Está fuera" : full5 ? "Darle de comer" : dur(d.hungry - now)}
+          {d.out ? "Está fuera" : full5 ? "Alimentar" : dur(d.hungry - now)}
         </button>
       </div>
     ),
