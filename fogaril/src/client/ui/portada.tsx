@@ -97,7 +97,7 @@ export function Fiesta() {
         <div class="dentro">
           <h2>{st === 1 ? `Hola, ${d.name}` : `${d.name} ya es ${STAGES[st]!.name.toLowerCase()}`}</h2>
           <p>{st === 1 ? "Cabe en tus brazos y ya chamuscó una manga. Va a pelear contigo desde hoy: tú le dices dónde soplar." : st === 2 ? "Se le nota de quién es hija. Entra a su Nido y elige su linaje." : st === 3 ? "Cuando pasa volando se callan los pájaros. Su luz llega más lejos en el mapa." : "No queda ninguna como ella arriba de la Bruma."}</p>
-          <button type="button" class="btn rojo ancho" onClick={() => { close(); if (st === 1) { nav.close(); } else nav.building("nido", { tab: 0 }); }}>{st === 1 ? "Empecemos" : "Verla"}</button>
+          <button type="button" class="btn rojo ancho guia" onClick={() => { close(); if (st === 1) { nav.close(); } else nav.building("nido", { tab: 0 }); }}>{st === 1 ? "Empecemos" : "Verla"}</button>
         </div>
       </div>
     </div>

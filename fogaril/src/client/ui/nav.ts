@@ -2,8 +2,10 @@
 import type { BattleCfg, Order } from "../../core/battle.ts";
 import { sitesIn, inReach, reachOf, LIT_REACH, siteAt, type Site } from "../../core/world.ts";
 import { dist, key } from "../../core/hex.ts";
+import { buildBefore } from "../../core/city.ts";
 import { QUESTS, questDone, type Quest } from "../../core/quests.ts";
 import type { Report, Ticket } from "../../core/net.ts";
+import { TROOPS } from "../../core/data.ts";
 import type { BuildingId, City, Cost, KnowId, TroopId } from "../../core/types.ts";
 import { app } from "../app.ts";
 import { snd } from "../audio/sound.ts";
@@ -100,6 +102,12 @@ class Nav {
     city.focus(b);
     this.open({ k: "edificio", b, ...more });
   }
+  /** Tocar un edificio: si la guía lo señala, se abre justo en lo que toca hacer. */
+  visit(b: BuildingId): void {
+    const h = hint();
+    const p = leads(h) && !h!.done && h!.b === b && h!.panel?.k === "edificio" ? h!.panel : null;
+    this.building(b, p ? { ...(p.tab === undefined ? {} : { tab: p.tab }), ...(p.u ? { u: p.u } : {}), ...(p.id ? { id: p.id } : {}) } : {});
+  }
   site(q: number, r: number): void {
     this.go("map");
     map.focus(q, r);
@@ -182,7 +190,7 @@ export function placeAt(q: number, r: number): Place {
 
 /* ------------------------------------------------------------------------ guía */
 
-export interface Hint { q: Quest; n: number; done: boolean; scene: "city" | "map" | ""; b?: BuildingId; btn: string; u?: TroopId; id?: KnowId; cell?: [number, number]; panel?: Panel; note?: string }
+export interface Hint { q: Quest; n: number; done: boolean; scene: "city" | "map" | ""; b?: BuildingId; /** Edificios que hay que subir antes. */ path?: BuildingId[]; btn: string; u?: TroopId; id?: KnowId; cell?: [number, number]; panel?: Panel; note?: string }
 let hintAt = 0;
 let hintNow: Hint | null = null;
 
@@ -198,6 +206,11 @@ export function near(ok: (s: Site) => boolean): Site[] {
 }
 export const isDown = (s: Site): boolean => (map.sites.get(key(s.q, s.r))?.down ?? 0) > app.now();
 
+function pathTo(c: City, b: BuildingId): BuildingId[] {
+  const l: BuildingId[] = [];
+  for (let x = buildBefore(c, b); x && !l.includes(x); x = buildBefore(c, x)) l.push(x);
+  return l;
+}
 function find(c: City, q: Quest): Omit<Hint, "q" | "n" | "done"> {
   const [k, x = ""] = q.go.split(":") as [string, string?];
   const s = app.s!;
@@ -209,12 +222,12 @@ function find(c: City, q: Quest): Omit<Hint, "q" | "n" | "done"> {
     case "b": {
       const b = x as BuildingId;
       const on = c.builds.some((j) => j.b === b);
-      return { scene: "city", b, btn: on ? "terminar" : "construir", panel: { k: "edificio", b, tab: c.b[b] ? 1 : 0 } };
+      return { scene: "city", b, path: pathTo(c, b), btn: on ? "terminar" : "construir", panel: { k: "edificio", b, tab: c.b[b] ? 1 : 0 } };
     }
     case "tropa": {
       const g = q.goal;
       const on = c.train.some((j) => j.u === x && g.k === "have" && (c.troops[j.u] ?? 0) + j.n - j.got >= g.n);
-      return { scene: "city", b: "cuartel", btn: on ? "terminar" : "entrenar", u: x as TroopId, panel: { k: "edificio", b: "cuartel", tab: 0, u: x as TroopId } };
+      return { scene: "city", b: "cuartel", path: c.b.cuartel < TROOPS[x as TroopId].cuartel ? ["cuartel", ...pathTo(c, "cuartel")] : [], btn: on ? "terminar" : "entrenar", u: x as TroopId, panel: { k: "edificio", b: "cuartel", tab: 0, u: x as TroopId } };
     }
     case "know": {
       const on = c.study?.id === x;
@@ -274,3 +287,5 @@ export function follow(): void {
   else nav.close();
 }
 export const nav = new Nav();
+// cualquier cambio de la partida puede cumplir el encargo: la guía se vuelve a calcular
+app.sub(() => void (hintAt = 0));

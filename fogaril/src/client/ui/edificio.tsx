@@ -1,9 +1,9 @@
 /** Hoja de cada edificio: su oficio (entrenar, investigar, curar, criar, vigilar) y la obra para subirlo. */
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
-import { beds, bonus, buildBlock, healPlan, know, QUEUE_MAX, restMs, roomMax, roomUsed, saveOf, studyBlock, studySecs, trainBlock, trainMax, trainPer, workSecs } from "../../core/city.ts";
+import { beds, bonus, buildBefore, buildBlock, healPlan, know, QUEUE_MAX, restMs, roomMax, roomUsed, saveOf, studyBlock, studySecs, trainBlock, trainMax, trainPer, workSecs } from "../../core/city.ts";
 import {
-  armyCount, bedsAt, BRANCH_NAME, BUILDING_IDS, BUILDINGS, buildCost, canPay, COIN_NAME, crewsAt, dragonCap, dragonNeed, dragonRest, DRAGON_MAX, feedFood, feedXp, FORT_NEEDS, fortNeed, fortRoom, houseAt,
+  armyCount, bedsAt, BRANCH_NAME, BUILDING_IDS, BUILDINGS, buildCost, canPay, COIN_NAME, crewsAt, dragonCap, dragonNeed, dragonRest, DRAGON_MAX, feedFood, feedXp, fortRoom, houseAt,
   KNOW, KNOW_IDS, KNOW_MAX, knowCost, knowNeeds, LINES, litMax, marchMax, MAX_LEVEL, PRODUCER, prodAt, saveAt, SKILL_IDS, SKILLS, STAGES, stageOf, storeAt, times, TROOP_IDS, TROOPS, vaultAt, wallDpsAt, wallHpAt, type Branch,
 } from "../../core/data.ts";
 import type { BuildingId, City, LineId, TroopId } from "../../core/types.ts";
@@ -26,7 +26,7 @@ export function Edificio({ p, h }: { p: P; h: Hint | null }) {
   const tab = two ? Math.min(1, p.tab ?? 0) : 1;
   const [pick, setPick] = useState<{ u: TroopId; n: number } | null>(null);
   const [name, setName] = useState<string | null>(null);
-  const guide = leads(h) && h!.b === p.b && !h!.done ? h! : null;
+  const guide = leads(h) && !h!.done && (h!.b === p.b || h!.path?.includes(p.b)) ? h! : null;
   let v: View;
   if (tab === 1) v = work(c, p.b, guide);
   else if (p.b === "cuartel") v = drill(c, p, guide, pick, setPick);
@@ -69,12 +69,6 @@ function effects(c: City, b: BuildingId): [string, string, string | null][] {
     default: return [];
   }
 }
-/** Edificio que hace falta subir antes que este. */
-function before(c: City, b: BuildingId): BuildingId | null {
-  const l = c.b[b] + 1;
-  if (b === "fortaleza") return (FORT_NEEDS[l] ?? []).find(([x, n]) => c.b[x] < n)?.[0] ?? null;
-  return c.b.fortaleza < fortNeed(b, l) ? "fortaleza" : null;
-}
 function work(c: City, b: BuildingId, guide: Hint | null): View {
   const s = app.s!;
   const now = app.now();
@@ -82,7 +76,7 @@ function work(c: City, b: BuildingId, guide: Hint | null): View {
   const D = BUILDINGS[b];
   const i = c.builds.findIndex((j) => j.b === b);
   const j = c.builds[i];
-  const hot = !!guide && (guide.btn === "construir" || guide.btn === "terminar");
+  const hot = !!guide && (guide.path?.includes(b) || guide.btn === "construir" || guide.btn === "terminar");
   const opens = b === "cuartel" ? TROOP_IDS.filter((u) => TROOPS[u].cuartel === l + 1).map((u) => TROOPS[u].name) : b === "fortaleza" ? BUILDING_IDS.filter((x) => BUILDINGS[x].fort === l + 1).map((x) => BUILDINGS[x].name) : [];
   const head = (
     <>
@@ -113,7 +107,7 @@ function work(c: City, b: BuildingId, guide: Hint | null): View {
   const why = buildBlock(c, b);
   const cost = buildCost(b, l + 1);
   const crews = c.builds.length >= crewsAt(c.b.fortaleza);
-  const go = before(c, b);
+  const go = buildBefore(c, b);
   const first = [...c.builds].sort((x, y) => x.t1 - y.t1)[0];
   return {
     body: head,
@@ -121,7 +115,7 @@ function work(c: City, b: BuildingId, guide: Hint | null): View {
       <div class="requisito">
         <Icon n="candado" s={20} />
         {why}
-        {go ? <button type="button" class="btn chico" onClick={() => nav.building(go, { tab: 1 })}>Ir</button> : null}
+        {go ? <button type="button" class={`btn chico ${hot ? "guia" : ""}`} onClick={() => nav.building(go, { tab: 1 })}>Ir</button> : null}
       </div>
     ) : (
       <div class="pila">
@@ -212,7 +206,7 @@ function drill(c: City, p: P, guide: Hint | null, pick: { u: TroopId; n: number 
       <div class="requisito">
         <Icon n="candado" s={20} />
         {why}
-        <button type="button" class="btn chico" onClick={() => (c.b.cuartel < D.cuartel ? nav.open({ ...p, tab: 1 }) : nav.building("academia", { tab: 0, ...(D.know ? { id: D.know } : {}) }))}>Ir</button>
+        <button type="button" class={`btn chico ${guide ? "guia" : ""}`} onClick={() => (c.b.cuartel < D.cuartel ? nav.open({ ...p, tab: 1 }) : nav.building("academia", { tab: 0, ...(D.know ? { id: D.know } : {}) }))}>Ir</button>
       </div>
     ) : (
       <div class="pila">
@@ -289,7 +283,7 @@ function study(c: City, p: P, guide: Hint | null): View {
           <div class="requisito">
             <Icon n={l >= KNOW_MAX ? "si" : "candado"} s={20} />
             {why}
-            {l < KNOW_MAX ? <button type="button" class="btn chico" onClick={() => (K.need && know(c, K.need[0]) < K.need[1] ? nav.open({ ...p, id: K.need[0] }) : nav.open({ ...p, tab: 1 }))}>Ir</button> : null}
+            {l < KNOW_MAX ? <button type="button" class={`btn chico ${guide?.id === id ? "guia" : ""}`} onClick={() => (K.need && know(c, K.need[0]) < K.need[1] ? nav.open({ ...p, id: K.need[0] }) : nav.open({ ...p, tab: 1 }))}>Ir</button> : null}
           </div>
         ) : (
           <>

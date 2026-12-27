@@ -55,7 +55,7 @@ function enter(): void {
   snd.music("ciudad");
   nav.poke();
 }
-city.onTap = (b) => (b ? nav.building(b) : nav.close());
+city.onTap = (b) => (b ? nav.visit(b) : nav.close());
 map.onTap = (q, r) => (Number.isNaN(q) ? nav.close() : nav.site(q, r));
 map.onMarch = () => nav.open({ k: "ejercito" });
 app.onEvents = (l) => {

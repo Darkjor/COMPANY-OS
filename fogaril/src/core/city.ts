@@ -171,6 +171,13 @@ export function buildBlock(c: City, b: BuildingId): string {
   } else if (c.b.fortaleza < fortNeed(b, l)) return `Necesitas Fortaleza nivel ${fortNeed(b, l)}.`;
   return "";
 }
+/** Edificio que hay que subir antes que este (null si no le falta ninguno). */
+export function buildBefore(c: City, b: BuildingId): BuildingId | null {
+  const l = c.b[b] + 1;
+  if (l > MAX_LEVEL) return null;
+  if (b === "fortaleza") return (FORT_NEEDS[l] ?? []).find(([x, n]) => c.b[x] < n)?.[0] ?? null;
+  return c.b.fortaleza < fortNeed(b, l) ? "fortaleza" : null;
+}
 export function studyBlock(c: City, id: KnowId): string {
   const l = know(c, id) + 1;
   if (l > KNOW_MAX) return "Ya está completa.";

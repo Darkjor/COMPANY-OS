@@ -217,7 +217,7 @@ export function Signs({ h }: { h: Hint | null }) {
         // lo que todavía no se puede construir no estorba
         if (!l && !j && why && c.b.fortaleza + 1 < D.fort) return null;
         return (
-          <button key={b} type="button" ref={(n) => void (n ? at.current.set(b, n) : at.current.delete(b))} class={`letrero ${!l && !j ? "nueva" : ""} ${why && !l ? "gris" : ""} ${guide ? "guia" : ""}`} aria-label={l ? `${D.name}, nivel ${l}` : `Construir ${D.name}`} onClick={() => nav.building(b)}>
+          <button key={b} type="button" ref={(n) => void (n ? at.current.set(b, n) : at.current.delete(b))} class={`letrero ${!l && !j ? "nueva" : ""} ${why && !l ? "gris" : ""} ${guide ? "guia" : ""}`} aria-label={l ? `${D.name}, nivel ${l}` : `Construir ${D.name}`} onClick={() => nav.visit(b)}>
             <span class="placa">
               {j ? (
                 <span class="obra num">
