@@ -1089,6 +1089,7 @@ export class Game {
       boss: await this.bossView(d),
       cor: x ? { id: x.id, name: x.name, tag: x.tag, role: this.roleIn(x, d.uid), asks: x.asks.filter((a) => a.uid !== d.uid && a.t1 > now && !a.by.includes(d.uid) && a.by.length < 10).length, reqs: this.roleIn(x, d.uid) >= 1 ? x.req.length : 0 } : null,
       unread: reps.filter((r) => !r.d.seen).length,
+      news: ((r) => (r ? { id: r.id, k: r.d.k, title: r.d.title, text: r.d.text ?? "" } : null))(reps.find((r) => !r.d.seen)),
       chat: { w: lw[0]?.n ?? 0, c: lc[0]?.n ?? 0 },
     };
   }

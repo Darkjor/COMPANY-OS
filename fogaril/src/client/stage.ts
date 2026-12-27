@@ -14,6 +14,9 @@ export class View {
   oy = 0;
   W = 1;
   H = 1;
+  /** Lo que tapa del todo un panel abierto, a la derecha y abajo: ahí no importa que se acabe el mundo. */
+  cr = 0;
+  cb = 0;
   private to: { x: number; y: number; z: number } | null = null;
   vx = 0;
   vy = 0;
@@ -57,8 +60,8 @@ export class View {
     return lo > hi ? (a + b) / 2 + (before - after) / 2 / this.z : Math.max(lo, Math.min(hi, v));
   }
   clamp(): void {
-    this.x = this.lim(this.x, this.box[0], this.box[2], this.ox, this.W - this.ox);
-    this.y = this.lim(this.y, this.box[1], this.box[3], this.oy, this.H - this.oy);
+    this.x = this.lim(this.x, this.box[0], this.box[2], this.ox, this.W - this.cr - this.ox);
+    this.y = this.lim(this.y, this.box[1], this.box[3], this.oy, this.H - this.cb - this.oy);
   }
   step(dt: number): boolean {
     if (this.to) {
@@ -107,6 +110,7 @@ class Stage {
   scene: Scene | null = null;
   /** Lo que tapan los paneles: arriba, derecha, abajo, izquierda. */
   pad: [number, number, number, number] = [0, 0, 0, 0];
+  private cover: [number, number] = [0, 0];
   private pts = new Map<number, { x: number; y: number; x0: number; y0: number; t0: number }>();
   private grab = false;
   private last = 0;
@@ -148,12 +152,14 @@ class Stage {
     const [t, r, b, l] = this.pad;
     v.ox = l + (g.W - l - r) / 2;
     v.oy = t + (g.H - t - b) / 2;
+    [v.cr, v.cb] = this.cover;
     s.size?.(g.W, g.H);
     v.clamp();
   }
-  setPad(p: [number, number, number, number]): void {
-    if (p.every((x, i) => x === this.pad[i])) return;
+  setPad(p: [number, number, number, number], cover: [number, number] = [0, 0]): void {
+    if (p.every((x, i) => x === this.pad[i]) && cover.every((x, i) => x === this.cover[i])) return;
     this.pad = p;
+    this.cover = cover;
     this.layout();
   }
   private loop = (t: number): void => {

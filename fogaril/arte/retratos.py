@@ -19,9 +19,11 @@ from taller import bounds, reset, sculpt, shoot
 ENCUADRE = {
     "porteador": (1.00, 0.52, -30, 5), "recluta": (1.06, 0.56, -34, 4), "arquero": (1.00, 0.53, -62, 4), "alabardero": (0.80, 0.42, -30, 4), "caballero": (1.12, 0.47, -46, 5),
     "mago": (0.92, 0.55, -28, 3), "minotauro": (1.02, 0.52, -30, 1), "golem": (1.34, 0.50, -28, 1), "aguila": (1.16, 0.50, -40, 8),
-    "ahogado": (1.02, 0.52, -28, 3), "arponero": (0.86, 0.45, -30, 4), "sabueso": (1.50, 0.48, -52, 7), "hachero": (1.00, 0.52, -30, 3), "nigromante": (0.94, 0.54, -26, 2),
+    "ahogado": (1.02, 0.52, -28, 3), "arponero": (0.86, 0.45, -30, 4), "sabueso": (1.50, 0.48, -38, 2), "hachero": (1.00, 0.52, -30, 3), "nigromante": (0.94, 0.54, -26, 2),
     "gargola": (1.10, 0.50, -30, 3), "gigante": (1.08, 0.52, -28, -2), "sargazo": (0.98, 0.54, -28, 0), "farera": (0.98, 0.54, -28, 0), "anclas": (1.10, 0.52, -26, -2),
 }
+# cuando la cabeza no está arriba al centro: a dónde mirar (metros) y qué alto encuadrar
+MIRA = {"sabueso": ((0.02, -0.66, 0.96), 1.12)}
 FRIOS = {"ahogado", "arponero", "sabueso", "hachero", "nigromante", "gargola", "gigante", "sargazo", "farera", "anclas"}
 LUZ = {"vivo": (150, 74, 34), "frio": (40, 118, 104), "mago": (126, 60, 120), "golem": (150, 60, 22)}
 
@@ -78,7 +80,11 @@ def retrato(u, sal, tmp, w, muestras):
     c = np.array([(lo[0] + hi[0]) / 2 * 0.6, (lo[1] + hi[1]) / 2 * 0.6, lo[2] + alto * zc])
     luces(c, az, alto * 1.9, u in FRIOS)
     cara = c + np.array([0, -0.15, alto * 0.16])
-    camara(c, az, el, alto * k / 1.25, 80, (w, h), nitido=cara, f=2.2)
+    ancho = alto * k / 1.25
+    if u in MIRA:
+        c, ancho = np.array(MIRA[u][0]), MIRA[u][1] / 1.25
+        cara = c
+    camara(c, az, el, ancho, 80, (w, h), nitido=cara, f=2.2)
     png = os.path.join(tmp, u + ".png")
     shoot(png, (w, h), muestras)
     compon(png, ruta, luz=LUZ.get(u, LUZ["frio" if u in FRIOS else "vivo"]), chispas=(44, 16), seed=sum(map(ord, u)) % 50, calidad=84)

@@ -61,6 +61,8 @@ export interface State {
   boss: BossView;
   cor: { id: string; name: string; tag: string; role: number; asks: number; reqs: number } | null;
   unread: number;
+  /** El informe más nuevo que falta por leer. */
+  news: { id: string; k: Report["k"]; title: string; text: string } | null;
   chat: { w: number; c: number };
 }
 export interface CityView { uid: string; name: string; tag: string; cid: string; q: number; r: number; fort: number; pow: number; shield: number; stage: number; line: LineId | null; bot: boolean }

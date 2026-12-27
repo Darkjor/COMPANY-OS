@@ -2,7 +2,7 @@
 import type { Order } from "../core/battle.ts";
 import { advance, applyCity } from "../core/city.ts";
 import type { CorRow, CorView, MapView, Msg, RankRow, Report, State, Ticket } from "../core/net.ts";
-import { GameError, type City, type CityCmd, type CityEvent } from "../core/types.ts";
+import { GameError, type BuildingId, type City, type CityCmd, type CityEvent, type KnowId } from "../core/types.ts";
 
 type Reply = {
   err?: string; auth?: boolean; state?: State; k?: string; ev?: CityEvent[]; map?: MapView; ticket?: Ticket; report?: Report; win?: boolean; reports?: Report[];
@@ -78,6 +78,9 @@ class App {
   private tid = 0;
   onEvents: ((e: CityEvent[]) => void) | null = null;
   onAuth: (() => void) | null = null;
+  onNews: ((n: NonNullable<State["news"]>) => void) | null = null;
+  /** Lo que ya se anunció: niveles que no bajan nunca y el último informe. */
+  private known: { uid: string; b: City["b"]; know: City["know"]; lvl: number; news: string } | null = null;
 
   now(): number {
     return Date.now() + this.off;
@@ -173,6 +176,7 @@ class App {
     saved.set(this.local ? "llave-practica" : "llave", "");
     if (this.local) saved.set("practica", "");
     this.s = null;
+    this.known = null;
     this.k = "";
     this.queue = [];
     this.poke();
@@ -193,7 +197,42 @@ class App {
         /* el servidor decidirá */
       }
     }
+    this.announce();
     this.poke();
+  }
+  /** Avisa de lo que terminó, sin importar si lo vio primero el navegador o el servidor. */
+  private announce(more: CityEvent[] = []): void {
+    const s = this.s;
+    if (!s) return;
+    const c = s.city;
+    const w = this.known;
+    const lvl = c.dragon.born ? c.dragon.lvl : 0;
+    if (!w || w.uid !== s.me.uid) {
+      this.known = { uid: s.me.uid, b: { ...c.b }, know: { ...c.know }, lvl, news: s.news?.id ?? "" };
+      return;
+    }
+    const ev: CityEvent[] = more.filter((e) => e.k === "trained" || e.k === "healed" || e.k === "got");
+    for (const k in c.b) {
+      const b = k as BuildingId;
+      if (c.b[b] <= w.b[b]) continue;
+      w.b[b] = c.b[b];
+      ev.push({ k: "built", b, l: c.b[b] });
+    }
+    for (const k in c.know) {
+      const id = k as KnowId;
+      if ((c.know[id] ?? 0) <= (w.know[id] ?? 0)) continue;
+      w.know[id] = c.know[id]!;
+      ev.push({ k: "studied", id, l: c.know[id]! });
+    }
+    if (lvl > w.lvl) {
+      w.lvl = lvl;
+      ev.push({ k: "dragonUp", l: lvl });
+    }
+    if (ev.length) this.onEvents?.(ev);
+    if (s.news && s.news.id !== w.news) {
+      w.news = s.news.id;
+      this.onNews?.(s.news);
+    }
   }
   /** Cualquier orden que no sea de la ciudad. Avisa sola de los errores. */
   async op(op: string, b: Record<string, unknown> = {}, quiet = false): Promise<Reply> {
@@ -224,7 +263,7 @@ class App {
       const ev = applyCity(c, cmd, this.now());
       this.s.city = c;
       this.queue.push(cmd);
-      if (ev.length) this.onEvents?.(ev);
+      this.announce(ev);
       this.poke();
       void this.flush();
       return true;
@@ -267,8 +306,7 @@ class App {
   /** Avanza el reloj local de la ciudad. */
   tick(): void {
     if (!this.s) return;
-    const ev = advance(this.s.city, this.now());
-    if (ev.length) this.onEvents?.(ev);
+    this.announce(advance(this.s.city, this.now()));
   }
   city(): City {
     return this.s!.city;

@@ -87,6 +87,10 @@ export class MapScene implements Scene {
     const [x, y] = place(q, r);
     this.view.fly(x, y, Math.max(this.view.z, 0.62));
   }
+  /** Celda que está al centro de la vista. */
+  center(): [number, number] {
+    return cellAt(this.view.x, this.view.y);
+  }
   /** Vuelve a pedir lo que se ve. */
   stale(): void {
     if (this.asked) this.asked.t = 0;

@@ -383,7 +383,7 @@ def sabueso():
             x = 0.130 + (i - 1) * 0.026
             u.tube([(x, y - 0.088, 0.024), (x, y - 0.122, 0.016), (x, y - 0.140, 0.001)], [0.010, 0.008, 0.002], n=5, bone=bo, mir=True)
     # costillar al aire y espinazo
-    h = f.part("huesos", "hueso", manchado(HUESO, mixc(HUESO, ALGA2, 0.6), 12, 4), k=0.010, bone="body", h=0.0080)
+    h = f.part("huesos", "hueso", manchado(mixc(HUESO, CUERO_P, 0.35), mixc(HUESO, ALGA2, 0.7), 12, 4), k=0.010, bone="body", h=0.0080)
     for i in range(6):
         y = -0.27 + i * 0.068
         r = 0.166 - 0.010 * i
