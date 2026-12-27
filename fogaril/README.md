@@ -42,14 +42,15 @@ Sin servidor el juego abre igual, en práctica local: el mismo servidor corre de
 - `trampas.check.ts`: miles de órdenes torcidas, batallas repetidas y seis personas jugando en desorden. Nadie puede sacar nada de la nada ni tirar el mundo.
 - `contras.check.ts` y `ventaja.check.ts`: pelean para comprobar quién le gana a quién y que defender una ciudad pese más que atacarla.
 - `premios.check.ts` y `personajes.check.ts`: timón, llaves, cofres, velas y los ocho personajes.
+- `respaldo.check.ts`: la copia de seguridad regresa idéntica y no pisa nada sin permiso (solo sobre Postgres).
 - `ritmo.check.ts`: cuántas veces pregunta el juego al servidor, para que nadie lo encarezca sin querer.
 - `partida.check.ts`: juega con la interfaz tocando solo lo que la guía ilumina, del huevo a la mina, y abre todas las hojas. Con `LIENZO=<carpeta con @napi-rs/canvas>` guarda fotos de las escenas en `/tmp/fotos-fogaril`.
 - `red.check.ts`: varias personas a la vez por HTTP contra el servidor de verdad.
 
-Las del servidor (`servidor`, `trampas`, `premios` y `personajes`) también corren sobre Postgres. La base debe llevar «prueba» en el nombre, porque se vacía en cada una:
+Las del servidor (`servidor`, `trampas`, `premios`, `personajes` y `respaldo`) también corren sobre Postgres. La base debe llevar «prueba» en el nombre, porque se vacía en cada una:
 
 ```bash
-DATABASE_URL=postgres://…/fogaril_prueba npx vitest run --config vitest.config.ts --no-file-parallelism tests/servidor.check.ts tests/trampas.check.ts tests/premios.check.ts tests/personajes.check.ts
+DATABASE_URL=postgres://…/fogaril_prueba npx vitest run --config vitest.config.ts --no-file-parallelism tests/servidor.check.ts tests/trampas.check.ts tests/premios.check.ts tests/personajes.check.ts tests/respaldo.check.ts
 ```
 
 ## Publicarlo

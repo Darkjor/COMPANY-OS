@@ -237,7 +237,7 @@ button.renglon:hover { background: #fff; }
 
 /* ---------- mapa ---------- */
 .lado { position: fixed; z-index: 18; right: calc(var(--der) + 8px); bottom: calc(var(--abajo) + 104px); display: grid; gap: 8px; }
-.coord { position: fixed; z-index: 18; left: calc(var(--izq) + 10px); bottom: calc(var(--abajo) + 106px); font-size: 13px; color: #efe6f4; text-shadow: 0 1px 3px rgb(0 0 0 / .8); font-weight: 600; pointer-events: none; }
+.coord { position: fixed; z-index: 18; left: calc(var(--izq) + 10px); bottom: calc(var(--abajo) + 104px); padding: 3px 9px 4px; border-radius: 8px 8px 8px 3px; background: rgb(30 23 36 / .78); font-size: 13px; color: #efe6f4; font-weight: 600; pointer-events: none; }
 
 /* ---------- batalla ---------- */
 .pelea { position: fixed; inset: 0; z-index: 40; pointer-events: none; color: #fff; }
