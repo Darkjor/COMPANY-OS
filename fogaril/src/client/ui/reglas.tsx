@@ -21,6 +21,8 @@ function Text() {
       <p>La llave con la que entras y tus ajustes. Si practicas sin conexión, también esa partida.</p>
       <h3>Cómo borrar todo</h3>
       <p>En Ajustes, «Borrar cuenta» quita al momento tu ciudad, tus mensajes y tu nombre. Los informes de batalla de otras personas pueden mencionarte hasta catorce días, y las copias de seguridad, hasta que se renuevan.</p>
+      <h3>Si dejas de venir</h3>
+      <p>Tu ciudad se duerme y deja su lugar en el mapa: a los tres días si apenas empezabas y no tenías contraseña, y a los catorce si ya habías avanzado. No pierdes nada; al volver despiertas en otra cumbre, con un día de tregua. Solo se borran las que nunca tuvieron contraseña, tras noventa días sin abrirse.</p>
       <h3>Reglas de la charla</h3>
       <ul>
         <li>Sin insultos, acoso, amenazas ni contenido sexual.</li>

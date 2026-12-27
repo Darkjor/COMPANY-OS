@@ -11,7 +11,7 @@ COBRE = hexc("#5d8576")
 OXIDO = hexc("#74402a")
 TABLA = hexc("#57504a")
 TABLA2 = hexc("#37343a")
-AHOGADO = hexc("#7e9384")
+AHOGADO = hexc("#66796c")
 FRIO = hexc("#35e8c0")
 HULE = hexc("#33463f")
 HULE2 = hexc("#1e2c2a")
@@ -55,7 +55,7 @@ def jirones(p, r, z, n=11, hondo=0.16, el=(1, 0.80), bone="hips", seed=1, c=(0, 
         p.slab([(-ww, -0.06), (ww, -0.06), (ww * 0.25, h), (-ww * 0.1, h * 0.92)], c=(x, y, z), M=M, t=0.16, op="s", k=0.003, bone=bone)
 
 
-def craneo(f, piel=AHOGADO, boca=0.030, luz=1.0, bone="head", o=None, esc=1.0):
+def craneo(f, piel=AHOGADO, boca=0.030, luz=1.0, bone="head", o=None, esc=1.0, cuello=True):
     """Cabeza de muerto: cuencas hondas con luz fría y quijada abierta."""
     c = J(f, "head") if o is None else np.asarray(o, float)
     e = esc
@@ -69,7 +69,8 @@ def craneo(f, piel=AHOGADO, boca=0.030, luz=1.0, bone="head", o=None, esc=1.0):
     p.slab([(0, 0.022), (0.014, -0.014), (-0.014, -0.014)], c=Z(0, -0.115, 0.088), M=FR, t=0.05 * e, op="s", k=0.004 * e)
     p.ell(Z(0, -0.052, 0.022 - boca), (0.052 * e, 0.058 * e, 0.022 * e), k=0.010 * e)
     p.cap(Z(0.052, 0.0, 0.075), Z(0.044, -0.032, 0.022 - boca), 0.014 * e, 0.016 * e, mir=True, k=0.012 * e)
-    p.cap(Z(0, 0.02, 0.05), Z(0, 0.02, -0.10), 0.045 * e, 0.058 * e)
+    if cuello:
+        p.cap(Z(0, 0.02, 0.05), Z(0, 0.02, -0.10), 0.045 * e, 0.058 * e)
     d = f.part("dientes", "hueso", HUESO, k=0.0, bone=bone, h=0.0055, keep=0.5)
     for i in range(5):
         x = (i - 2) * 0.016
@@ -360,7 +361,7 @@ def sabueso():
     f.bone("bL.L", "bU.L", (0.130, 0.28, 0.46), True)
     f.bone("bF.L", "bL.L", (0.130, 0.50, 0.25), True)
     f.face = ((0, -0.78, 1.04), 0.80, -38)
-    CUERO_P = hexc("#333b38")
+    CUERO_P = hexc("#2b3230")
     b = f.part("cuerpo", "piel", manchado(CUERO_P, TINTA, 7, 3, 0.8), k=0.055, bone="body", h=0.0100)
     b.ell((0, -0.22, 0.79), (0.158, 0.230, 0.205), rot(12, 0, 0))
     b.ell((0, 0.10, 0.84), (0.105, 0.22, 0.112), rot(-8, 0, 0))
@@ -397,29 +398,39 @@ def sabueso():
     b.ell((0.155, -0.10, 0.79), (0.050, 0.150, 0.105), op="s", mir=True, k=0.02)
     n = f.part("entrana", "tela", NEGRO, k=0, bone="body", keep=0.4)
     n.ell((0, -0.10, 0.80), (0.100, 0.17, 0.115))
-    # cabeza
-    c = f.part("cabeza", "piel", manchado(CUERO_P, TINTA, 9, 6, 0.8), k=0.028, bone="gh", h=0.0082)
-    c.ell((0, -0.70, 1.085), (0.105, 0.120, 0.088))
-    c.cap((0, -0.76, 1.075), (0, -0.985, 1.040), 0.070, 0.046)
-    c.ell((0.070, -0.70, 1.075), (0.045, 0.080, 0.055), mir=True)
-    c.ell((0, -0.775, 1.130), (0.080, 0.050, 0.026), rot(-12, 0, 0), k=0.014)
-    c.ell((0.056, -0.812, 1.112), (0.026, 0.030, 0.018), rot(0, -18, 0), op="s", mir=True, k=0.008)
-    c.tube([(0.075, -0.645, 1.140), (0.110, -0.575, 1.180), (0.112, -0.500, 1.205)], [0.030, 0.022, 0.004], n=8, flat=(1, 0.5), mir=True, k=0.012)
-    j = f.part("quijada", "piel", mixc(CUERO_P, TINTA, 0.4), k=0.018, bone="jaw", h=0.0080)
-    j.cap((0.052, -0.70, 1.000), (0.024, -0.930, 0.955), 0.030, 0.020, mir=True)
-    j.ell((0, -0.930, 0.955), (0.036, 0.040, 0.020))
-    j.ell((0, -0.80, 0.965), (0.045, 0.110, 0.014), col=hexc("#4a1d22"))
-    d = f.part("colmillos", "hueso", HUESO, k=0, bone="gh", h=0.0060, keep=0.6)
-    for y, L in ((-0.985, 0.052), (-0.945, 0.028), (-0.905, 0.030), (-0.865, 0.026), (-0.825, 0.030)):
-        x = 0.026 + (y + 0.985) * 0.20
-        d.tube([(x, y, 1.018), (x * 1.04, y - 0.002, 1.018 - L)], [0.0105, 0.002], n=3, mir=True)
-    for y, L in ((-0.945, 0.044), (-0.900, 0.024), (-0.860, 0.024), (-0.815, 0.022)):
-        x = 0.024 + (y + 0.945) * 0.20
-        d.tube([(x, y, 0.968), (x * 1.05, y, 0.968 + L)], [0.0095, 0.002], n=3, mir=True, bone="jaw")
-    e = f.part("ojos", "brillo", FRIO, k=0, bone="gh", h=0.0060, glow=2.6, keep=1.3)
-    e.ell((0.058, -0.812, 1.108), (0.013, 0.014, 0.010), mir=True)
-    t = f.part("trufa", "cuero", NEGRO, k=0.004, bone="gh", h=0.0065, keep=0.7)
-    t.ell((0, -1.018, 1.058), (0.027, 0.020, 0.018))
+    # cabeza de perro de presa: cráneo ancho, belfos, hocico arrugado por el gruñido
+    c = f.part("cabeza", "piel", manchado(CUERO_P, TINTA, 9, 6, 0.8), k=0.030, bone="gh", h=0.0075)
+    c.ell((0, -0.690, 1.085), (0.108, 0.125, 0.092))
+    c.ell((0.066, -0.695, 1.042), (0.048, 0.085, 0.066), mir=True)
+    c.cap((0, -0.765, 1.064), (0, -0.918, 1.044), 0.069, 0.049)
+    c.ell((0.031, -0.880, 1.021), (0.026, 0.078, 0.029), mir=True, k=0.016)
+    c.ell((0.043, -0.796, 1.121), (0.038, 0.034, 0.018), rot(-20, 20, 0), mir=True, k=0.012)
+    c.ell((0.052, -0.818, 1.100), (0.024, 0.026, 0.015), rot(0, -20, 0), op="s", mir=True, k=0.008)
+    for i in range(5):
+        t = 0.30 + 0.155 * i
+        y, z, r = -0.765 - 0.153 * t, 1.064 - 0.020 * t, 0.0705 - 0.020 * t
+        c.tube([(r * math.sin(g), y + 0.030 * abs(math.sin(g)), z + r * math.cos(g)) for g in np.radians((-82, -45, 0, 45, 82))], 0.0062, n=12, k=0.006)
+    c.tube([(0.074, -0.640, 1.140), (0.108, -0.606, 1.196), (0.122, -0.535, 1.214)], [0.034, 0.028, 0.004], n=10, flat=(1, 0.45), mir=True, k=0.012)
+    c.ell((0.128, -0.640, 1.200), (0.030, 0.026, 0.030), op="s", k=0.003)
+    # comisura: la piel que une las dos quijadas
+    c.cap((0.062, -0.715, 1.030), (0.058, -0.735, 0.975), 0.034, 0.028, mir=True, k=0.024)
+    c.cap((0.054, -0.770, 1.012), (0.050, -0.768, 0.985), 0.014, 0.012, mir=True, k=0.020)
+    j = f.part("quijada", "piel", mixc(CUERO_P, TINTA, 0.4), k=0.018, bone="jaw", h=0.0075)
+    j.cap((0.057, -0.700, 0.990), (0.026, -0.880, 0.957), 0.035, 0.025, mir=True)
+    j.ell((0, -0.888, 0.954), (0.040, 0.038, 0.023))
+    j.ell((0, -0.780, 0.962), (0.050, 0.105, 0.015), col=hexc("#3a1218"))
+    l = f.part("lengua", "piel", hexc("#5b2430"), k=0.010, bone="jaw", h=0.0065, keep=0.8)
+    l.tube([(0, -0.730, 0.976), (0, -0.820, 0.996), (0.006, -0.890, 0.992), (0.020, -0.935, 0.962), (0.026, -0.940, 0.925)], [0.024, 0.026, 0.025, 0.022, 0.012], n=18, flat=(2, 0.42))
+    d = f.part("colmillos", "hueso", mixc(HUESO, hexc("#8d7a4e"), 0.35), k=0, bone="gh", h=0.0055, keep=0.6)
+    for x, y, L, r in ((0.031, -0.922, 0.056, 0.0098), (0.010, -0.946, 0.018, 0.0058), (0.021, -0.940, 0.022, 0.0062), (0.037, -0.888, 0.022, 0.0072), (0.040, -0.862, 0.026, 0.0082), (0.043, -0.832, 0.032, 0.0096), (0.046, -0.800, 0.024, 0.0090)):
+        d.tube([(x, y, 1.014), (x * 1.05, y - 0.003, 1.014 - L * 0.55), (x * 1.02, y + L * 0.12, 1.012 - L)], [r, r * 0.75, 0.0014], n=5, mir=True)
+    for x, y, L, r in ((0.027, -0.905, 0.046, 0.0088), (0.010, -0.918, 0.016, 0.0052), (0.036, -0.868, 0.020, 0.0068), (0.041, -0.838, 0.024, 0.0078), (0.046, -0.806, 0.024, 0.0080)):
+        d.tube([(x, y, 0.968), (x * 1.04, y - 0.004, 0.968 + L * 0.55), (x * 1.02, y + L * 0.10, 0.968 + L)], [r, r * 0.75, 0.0014], n=5, mir=True, bone="jaw")
+    e = f.part("ojos", "brillo", FRIO, k=0, bone="gh", h=0.0055, glow=2.6, keep=1.3)
+    e.ell((0.0515, -0.816, 1.0985), (0.0105, 0.0120, 0.0072), rot(-10, -14, 0), mir=True)
+    t = f.part("trufa", "cuero", NEGRO, k=0.006, bone="gh", h=0.0060, keep=0.7)
+    t.ell((0, -0.966, 1.062), (0.031, 0.021, 0.021))
+    t.ell((0.013, -0.984, 1.058), (0.0075, 0.012, 0.0065), op="s", mir=True, k=0.003)
     # collar de púas con cadena rota
     k = f.part("collar", "metal", OXIDO, k=0.003, bone="neck", h=0.0075)
     M = aim((0, -0.88, 0.42))
@@ -448,7 +459,7 @@ def sabueso():
     for i in range(7):
         x = (i - 3) * 0.018
         w.tube([(x, -0.66 + 0.01 * (i % 2), 1.150), (x * 1.6, -0.60, 1.200), (x * 2.0, -0.52, 1.205)], [0.016, 0.012, 0.002], n=6, bone="gh")
-    P = {"body": (-4, 0, 0), "back": (12, 0, 0), "neck": (4, 0, 10), "gh": (10, 0, 14), "jaw": (22, 0, 0), "tail": (-24, 0, 0)}
+    P = {"body": (-4, 0, 0), "back": (12, 0, 0), "neck": (14, 0, 10), "gh": (0, 0, 16), "jaw": (19, 0, 0), "tail": (-24, 0, 0)}
     ik(f, P, "fU.L", "fL.L", "fF.L", (0.13, -0.66, 0.24), (0, 1, -0.4), rot(-20, 0, 0))
     ik(f, P, "fU.R", "fL.R", "fF.R", (-0.13, -0.40, 0.09), (0, 1, 0), rot(0, 0, 0))
     ik(f, P, "bU.L", "bL.L", "bF.L", (0.14, 0.68, 0.26), (0, -1, 0), rot(10, 0, 0))
@@ -522,8 +533,72 @@ def nigromante():
 
 
 # ---------------------------------------------------------------- gárgola
+def ala(f, S, Eb, W, tips, B, C, e=1.0, desg=0.0, seed=1, mir=True, hueso=False):
+    """Ala membranosa: hombro, codo, muñeca, puntas de cuatro dedos y anclaje al costado."""
+    S, Eb, W, F1, F2, F3, F4, B = (np.asarray(x, float) for x in (S, Eb, W, *tips, B))
+    g = np.random.default_rng(seed)
+    b = f.part("huesos_ala", "escama" if not hueso else "hueso", mixc(C["piel"], C["piel2"], 0.35), k=0.02, bone="root", h=0.0115)
+    c1, c2 = np.asarray(C["mem"], np.float32), np.asarray(C["mem2"], np.float32)
+    zz = V(0, 0, 1)
+
+    def dedo(a, c, comba):
+        L = np.linalg.norm(c - a)
+        return lambda t: a * (1 - t)[:, None] + c * t[:, None] + zz * (comba * L * 4 * t * (1 - t))[:, None]
+
+    def quebrada(a, m, c):
+        k = np.linalg.norm(m - a) / (np.linalg.norm(m - a) + np.linalg.norm(c - m))
+        return lambda t: np.where((t < k)[:, None], a + (m - a) * np.clip(t / k, 0, 1)[:, None], m + (c - m) * np.clip((t - k) / (1 - k), 0, 1)[:, None])
+    paneles = [(dedo(W, F1, 0.06), dedo(W, F2, 0.06), 0.20, 0.13, 1), (dedo(W, F2, 0.06), dedo(W, F3, 0.06), 0.22, 0.15, 1), (dedo(W, F3, 0.06), dedo(W, F4, 0.06), 0.22, 0.15, 1),
+               (dedo(W, F4, 0.06), dedo(Eb, B, -0.05), 0.24, 0.12, 1), (dedo(Eb, B, -0.05), dedo(S, B, -0.10), 0.0, 0.05, 0), (dedo(S, W, -0.10), quebrada(S, Eb, W), 0.0, 0.03, 0)]
+    nu, nv = 26, 17
+    u, v = np.linspace(0, 1, nu), np.linspace(0, 1, nv)
+    vs, fs, cs = [], [], []
+    n0 = 0
+    for A, D, hondo, infla, roto in paneles:
+        rec = hondo * np.sin(np.pi * v) ** 0.75
+        if desg and roto:
+            rec = rec + np.interp(v, np.linspace(0, 1, 8), g.uniform(0, 1, 8) ** 2) * desg * 1.4 * np.sin(np.pi * v) ** 0.4
+        P = np.zeros((nu, nv, 3))
+        for j in range(nv):
+            t = u * (1 - min(0.8, rec[j]))
+            P[:, j] = A(t) * (1 - v[j]) + D(t) * v[j]
+        a0, d0 = A(np.array([1.0]))[0] - A(np.array([0.0]))[0], D(np.array([1.0]))[0] - A(np.array([0.0]))[0]
+        n = np.cross(a0, d0)
+        n /= np.linalg.norm(n) + 1e-9
+        if n @ V(0.1, 1, -0.35) < 0:
+            n = -n
+        an = np.linalg.norm(A(u) - D(u), axis=1)
+        P += n * (infla * an[:, None] * np.sin(np.pi * v)[None] * np.sin(np.pi * np.clip(u * 0.9 + 0.05, 0, 1))[:, None] ** 0.6)[..., None]
+        k = 0.25 + 0.75 * u[:, None] ** 0.8 * np.ones((1, nv))
+        k *= 0.45 + 0.55 * np.sin(np.pi * v)[None] ** 0.5 if roto else 0.55
+        Q = P.reshape(-1, 3).astype(np.float32)
+        k = np.clip(k.ravel() * (1 + 0.55 * fbm(Q, 5, seed, 4)), 0, 1.25)
+        c = mixc(liso(c2, len(Q)), c1, k)
+        for sg in ((1, -1) if mir else (1,)):
+            vs.append(Q * np.array([sg, 1, 1], np.float32))
+            fs.append(rejilla(nu, nv, n0, sg < 0))
+            cs.append(c)
+            n0 += len(Q)
+    m = f.hoja("membrana", "membrana", np.vstack(vs), np.vstack(fs), np.vstack(cs))
+
+    def hh(a, c, r, n=8, comba=0.05):
+        md = (a + c) / 2 + zz * comba * np.linalg.norm(c - a)
+        for sg in ((1, -1) if mir else (1,)):
+            D = np.array([sg, 1.0, 1.0])
+            b.tube([a * D, md * D, c * D], r, n=n)
+    hh(S, Eb, [0.115 * e, 0.080 * e, 0.064 * e], comba=0.02)
+    hh(Eb, W, [0.066 * e, 0.054 * e, 0.050 * e], comba=0.02)
+    for q, r in ((F1, 0.040), (F2, 0.032), (F3, 0.030), (F4, 0.028)):
+        hh(W, q, [r * e, r * 0.72 * e, 0.006 * e], 14, 0.06)
+    for sg in ((1, -1) if mir else (1,)):
+        D = np.array([sg, 1.0, 1.0])
+        q = W - Eb
+        q /= np.linalg.norm(q)
+        b.tube([W * D, (W + q * 0.10 * e + V(0, -0.03, 0.05) * e) * D, (W + q * 0.17 * e + V(0, -0.10, 0.06) * e) * D], [0.036 * e, 0.024 * e, 0.003 * e], n=6, col=C["cuerno"])
+    return m
+
+
 def gargola():
-    import dragones
     f = adulto("gargola", 1.12, 0.94)
     f.frio = True
     P1, P2 = hexc("#56625c"), hexc("#26302f")
@@ -560,13 +635,25 @@ def gargola():
     garra(p, f, "R", 1.25)
     garra(p, f, "L", 1.25)
     c = J(f, "head")
-    p.ell(c + V(0, 0.0, 0.130), (0.105, 0.125, 0.110), bone="head")
-    p.cap(c + V(0, -0.06, 0.10), c + V(0, -0.165, 0.060), 0.072, 0.046, bone="head")
-    p.cap(c + V(0, -0.02, 0.03), c + V(0, -0.135, -0.010), 0.056, 0.032, bone="head", k=0.015)
-    p.ell(c + V(0, -0.105, 0.155), (0.092, 0.045, 0.026), rot(-16, 0, 0), bone="head", k=0.012)
-    p.ell(c + V(0.046, -0.128, 0.128), (0.026, 0.030, 0.016), rot(0, -20, 0), op="s", mir=True, bone="head", k=0.006)
-    p.box(c + V(0, -0.155, 0.026), (0.050, 0.060, 0.009), 0.002, rot(18, 0, 0), op="s", bone="head", k=0.004)
-    p.tube([c + V(0.085, 0.0, 0.12), c + V(0.165, 0.04, 0.165), c + V(0.215, 0.09, 0.245)], [0.030, 0.026, 0.003], n=8, mir=True, bone="head", flat=(1, 0.5))
+    p.ell(c + V(0, 0.0, 0.135), (0.102, 0.122, 0.104), bone="head")
+    p.cap(c + V(0, -0.070, 0.092), c + V(0, -0.150, 0.068), 0.070, 0.054, bone="head", k=0.024)
+    p.ell(c + V(0.046, -0.112, 0.170), (0.056, 0.046, 0.023), rot(-16, 24, 0), mir=True, bone="head", k=0.012)
+    p.ell(c + V(0.074, -0.085, 0.098), (0.032, 0.050, 0.020), rot(0, 20, 0), mir=True, bone="head", k=0.012)
+    p.ell(c + V(0.048, -0.136, 0.137), (0.027, 0.032, 0.017), rot(0, -20, 0), op="s", mir=True, bone="head", k=0.006)
+    # nariz chata de murciélago y hocico arrugado
+    p.ell(c + V(0, -0.200, 0.092), (0.036, 0.016, 0.024), rot(-24, 0, 0), bone="head", k=0.008)
+    p.ell(c + V(0.015, -0.216, 0.090), (0.0085, 0.012, 0.012), rot(0, 26, 0), op="s", mir=True, bone="head", k=0.004)
+    for i in range(3):
+        p.tube([c + V(x, -0.150 - 0.018 * i - 0.10 * abs(x), 0.134 - 0.011 * i - 0.30 * abs(x)) for x in (-0.050, -0.022, 0, 0.022, 0.050)], 0.0075, n=8, bone="head", k=0.006)
+    # quijada abierta con colmillos
+    p.cap(c + V(0, -0.02, 0.02), c + V(0, -0.132, -0.022), 0.060, 0.040, bone="head", k=0.014)
+    p.ell(c + V(0, -0.160, 0.022), (0.048, 0.062, 0.015), rot(14, 0, 0), op="s", bone="head", k=0.005)
+    p.tube([c + V(0.085, 0.0, 0.13), c + V(0.175, 0.035, 0.190), c + V(0.225, 0.075, 0.300)], [0.036, 0.034, 0.003], n=10, mir=True, bone="head", flat=(1, 0.45))
+    d = f.part("colmillos", "hueso", HUESO, k=0, bone="head", h=0.0060, keep=0.7)
+    for x, y, L in ((0.034, -0.186, 0.044), (0.014, -0.198, 0.018), (0.047, -0.155, 0.022)):
+        d.tube([c + V(x, y, 0.040), c + V(x * 1.04, y - 0.004, 0.040 - L * 0.6), c + V(x, y + 0.004, 0.040 - L)], [0.0085, 0.006, 0.001], n=5, mir=True)
+    for x, y, L in ((0.041, -0.158, 0.050), (0.022, -0.170, 0.018)):
+        d.tube([c + V(x, y, -0.002), c + V(x * 1.10, y - 0.006, L * 0.6), c + V(x * 1.06, y - 0.002, L)], [0.0085, 0.006, 0.001], n=5, mir=True)
     p.tube([(0, 0.08, 0.98 * z), (0, 0.30, 0.86), (0.04, 0.52, 0.92), (0.06, 0.66, 1.10)], [0.060, 0.040, 0.026, 0.014], n=16, bone="cola")
     p.slab([(-0.06, 0), (0, 0.13), (0.06, 0), (0, -0.05)], c=(0.06, 0.67, 1.12), M=rot(20, 0, 0) @ FR, t=0.02, r=0.004, bone="cola")
     p.rough(0.006, 16, 4, 3)
@@ -575,7 +662,7 @@ def gargola():
     for i in range(5):
         k.tube([(0, 0.105 - 0.012 * abs(i - 1), (1.50 - i * 0.105) * z), (0, 0.165, (1.52 - i * 0.105) * z), (0, 0.205, (1.555 - i * 0.105) * z)], [0.030, 0.022, 0.003], n=5, bone="chest")
     o = f.part("ojos", "brillo", FRIO, k=0, bone="head", h=0.0060, glow=2.6)
-    o.ell(c + V(0.046, -0.130, 0.127), (0.013, 0.012, 0.008), rot(0, -20, 0), mir=True)
+    o.ell(c + V(0.0475, -0.137, 0.1365), (0.0135, 0.012, 0.0080), rot(0, -20, 0), mir=True)
     # grilletes
     m = f.part("grilletes", "metal", OXIDO, k=0.002, bone="aF.L", h=0.0078)
     for l in "LR":
@@ -593,7 +680,7 @@ def gargola():
     Eb, W = S + V(0.34, 0.20, 0.30), S + V(0.62, 0.06, 0.70)
     C = dict(piel=P1, piel2=P2, mem=hexc("#3f6f66"), mem2=hexc("#13201f"), cuerno=HUESO)
     n0 = len(f.parts)
-    dragones.ala(f, S, Eb, W, [W + V(0.66, 0.30, 0.16), W + V(0.62, 0.42, -0.42), W + V(0.30, 0.42, -0.82), W + V(-0.10, 0.34, -0.98)], S + V(0.02, 0.06, -0.34), C, 0.42, 0.16, mir=False)
+    ala(f, S, Eb, W, [W + V(0.66, 0.30, 0.16), W + V(0.62, 0.42, -0.42), W + V(0.30, 0.42, -0.82), W + V(-0.10, 0.34, -0.98)], S + V(0.02, 0.06, -0.34), C, 0.42, 0.16, mir=False)
     hoja, hue = f.parts[-1], f.parts[-2]
     if hoja.name != "membrana":
         hoja, hue = hue, hoja
@@ -689,7 +776,7 @@ def gigante():
         q.tube([(0.090, -0.340, z - 0.02), (0.20, -0.330, z), (0.32, -0.235, z + 0.03)], [0.016, 0.021, 0.014], n=8)
     n = f.part("hueco", "tela", NEGRO, k=0, bone="chest", keep=0.4)
     n.ell((0.20, -0.255, 1.32), (0.13, 0.09, 0.165))
-    craneo(f, PI, 0.050, 1.3, o=J(f, "head") + V(0, -0.02, -0.03), esc=1.42)
+    craneo(f, mixc(PI, ALGA2, 0.35), 0.022, 1.3, o=J(f, "head") + V(0, -0.05, -0.09), esc=1.72, cuello=False)
     # algas, percebes
     a = f.part("algas", "pelo", ALGA, k=0.006, bone="head", h=0.0110)
     g = np.random.default_rng(9)
@@ -699,7 +786,7 @@ def gigante():
         c = c0 + V(0.120 * math.cos(t0), 0.02 + 0.135 * math.sin(t0), 0.225)
         L = 0.24 + 0.22 * g.random()
         alga(a, [c0 + V(0.03 * math.cos(t0), 0.02 + 0.03 * math.sin(t0), 0.310), c, c + V(0.04 * math.cos(t0), 0.05 * math.sin(t0), -L * 0.5), c + V(0.05 * math.cos(t0), 0.08 * math.sin(t0) + 0.02, -L)], 0.036, "head", ALGA if i % 2 else ALGA2, plano=1 if abs(math.sin(t0)) > 0.6 else 0)
-    lapas(f, [((-0.42, -0.06, 2.09), (-0.5, -0.2, 0.85), 0.055), ((-0.50, 0.03, 2.07), (-0.7, 0.1, 0.7), 0.042), ((-0.36, 0.05, 2.12), (-0.2, 0.2, 1), 0.038), ((0.30, -0.25, 1.55), (0.6, -0.8, 0.1), 0.034), ((0.36, -0.18, 1.50), (0.8, -0.5, 0.1), 0.026)])
+    lapas(f, [((-0.42, -0.06, 2.09), (-0.5, -0.2, 0.85), 0.030), ((-0.47, -0.03, 2.075), (-0.7, 0.1, 0.7), 0.024), ((-0.38, -0.02, 2.105), (-0.2, 0.2, 1), 0.021), ((-0.44, 0.03, 2.09), (-0.5, 0.2, 0.85), 0.018)])
     # tablones y cuadernas de barco como coraza
     b = f.part("tablas", "madera", TABLA, k=0.002, bone="chest", h=0.0120)
     S = J(f, "aU.L")

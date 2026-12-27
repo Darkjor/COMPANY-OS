@@ -6,7 +6,7 @@ import { FOE_IDS, isTroop, TROOPS, UNITS } from "../../core/data.ts";
 import { BEASTS, PAGES, RUINS } from "../../core/libro.ts";
 import type { Army, FoeId, TroopId, UnitId } from "../../core/types.ts";
 import { app } from "../app.ts";
-import { ART, portrait, sheetOf, url } from "../art.ts";
+import { ART, portrait, sheetOf, url, yescaPic } from "../art.ts";
 import { Icon } from "./icons.tsx";
 import { Bar, bg, Face, fmt, full, roleOf, Sheet, tall, Tell } from "./kit.tsx";
 import { nav } from "./nav.ts";
@@ -132,9 +132,15 @@ function Story() {
       // sin memoria en este navegador: el aviso vuelve a salir, nada más
     }
   }, []);
+  const yesca = yescaPic();
   return (
     <>
-      <div class="lista">
+      {yesca ? (
+        <div class="dragona-foto retrato-foto yesca-foto" style={bg(yesca)}>
+          <div class="pieza"><div class="crece"><h3>Yesca</h3><span>Cuidó este fuego antes que tú</span></div></div>
+        </div>
+      ) : null}
+      <div class="lista bloque">
         {PAGES.map((p) => p.open(c) ? (
           <article key={p.id} class="carta pagina"><h3>{p.name}</h3><p>{p.text}</p></article>
         ) : (

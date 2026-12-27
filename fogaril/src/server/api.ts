@@ -158,7 +158,7 @@ export async function handle(env: Env, raw: unknown, ip = ""): Promise<object> {
     const op = str(b.op);
     if (op === "ping") return { ok: true, now };
     if (op === "guest" || op === "login" || op === "rescue") {
-      if (!env.local) limit(`ip:${ip}:${op}`, op === "guest" ? 30 : 20, 10 * 60_000, now);
+      if (!env.local) limit(`ip:${ip}:${op}`, op === "guest" ? 60 : 20, 10 * 60_000, now);
       if (op === "guest") return await guest(env, now, str(b.con).slice(0, 60));
       return await login(env, b, now, op === "rescue");
     }
@@ -180,7 +180,7 @@ export async function handle(env: Env, raw: unknown, ip = ""): Promise<object> {
       const out = await env.store.look(`mundo:${w}`, async (t) => {
         const x = await Game.enter(t, w, uid, id, now);
         if (!x) throw new AuthError();
-        return x.late && op === "sync" ? null : answer(x.g, x.d);
+        return (x.late && op === "sync") || x.d.off !== undefined ? null : answer(x.g, x.d);
       });
       if (out) return out;
     }
@@ -189,6 +189,7 @@ export async function handle(env: Env, raw: unknown, ip = ""): Promise<object> {
       if (!x) throw new AuthError();
       if (now - x.tok.n > 6 * 3_600_000) await t.put("tok", { ...x.tok, n: now });
       await x.g.settle();
+      if (x.d.off !== undefined) await x.g.wake(x.d);
       await x.g.here(x.d);
       const out = await answer(x.g, x.d);
       await x.g.flush();
@@ -278,6 +279,7 @@ async function run(g: Game, d: CityDoc, op: string, b: Body, tok: string): Promi
       // dónde vive alguien de este mundo: por su número o por su nombre completo
       const n = line(b.name, 40).toLowerCase();
       const x = await g.city(str(b.uid).slice(0, 40) || (n && (await g.t.get("nam", n))?.a) || "-");
+      if (x?.off !== undefined) fail(`${x.name} lleva días sin venir y su ciudad duerme. Cuando vuelva, despertará en otra cumbre.`);
       return x ? { noState: true, city: g.view(x) } : fail(n ? "Nadie se llama así en este mundo." : "Ya no vive en este mundo.");
     }
     case "cors":
@@ -329,7 +331,7 @@ async function run(g: Game, d: CityDoc, op: string, b: Body, tok: string): Promi
       await g.t.del("tok", tok);
       return { bye: true };
     case "erase":
-      await erase(g, d);
+      await g.erase(d);
       return { bye: true };
     default:
       return fail("Orden desconocida.");
@@ -352,29 +354,33 @@ export async function rename(g: Game, d: CityDoc, name: unknown): Promise<void> 
   g.mark(d);
   await g.renamed(d);
 }
-/** Borra la cuenta, sus sesiones y su ciudad. */
-export async function erase(g: Game, d: CityDoc): Promise<void> {
-  for (const x of await g.t.find("tok", { w: "", a: d.uid, limit: 500 })) await g.t.del("tok", x.id);
-  await g.t.del("nam", d.name.toLowerCase());
-  await g.t.del("acc", d.uid);
-  await g.wipe(d);
-}
 
 /* --------------------------------------------------------------------- HTTP */
 
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "content-type", "Access-Control-Max-Age": "86400" };
 /** La misma API como manejador fetch: sirve en Node, en Deno y en funciones sin servidor. */
-export const httpHandler = (env: Env) => async (req: Request, ip = ""): Promise<Response> => {
-  const head = { ...CORS, "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
-  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
-  if (req.method !== "POST") return new Response(JSON.stringify({ ok: true, juego: "Fogaril" }), { headers: head });
-  let body: unknown = null;
-  try {
-    const s = await req.text();
-    if (s.length > 64_000) return new Response(JSON.stringify({ err: "Petición demasiado grande." }), { status: 413, headers: head });
-    body = JSON.parse(s);
-  } catch {
-    return new Response(JSON.stringify({ err: "Petición mal escrita." }), { status: 400, headers: head });
-  }
-  return new Response(JSON.stringify(await handle(env, body, ip)), { headers: head });
+export const httpHandler = (env: Env) => {
+  // el pulso: quien vigila desde fuera visita /api y recibe 200 solo si la base también contesta. Se le pregunta como mucho cada 10 s
+  let pulse = { t: -Infinity, ok: true };
+  return async (req: Request, ip = ""): Promise<Response> => {
+    const head = { ...CORS, "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
+    if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+    if (req.method !== "POST") {
+      const t = Date.now();
+      if (t - pulse.t > 10_000) {
+        const ok = await env.store.look("pulso", (x) => x.get("cfg", "mundos")).then(() => true, (e: unknown) => (console.error(e), false));
+        pulse = { t, ok };
+      }
+      return new Response(JSON.stringify({ ok: pulse.ok, juego: "Fogaril" }), { status: pulse.ok ? 200 : 503, headers: head });
+    }
+    let body: unknown = null;
+    try {
+      const s = await req.text();
+      if (s.length > 64_000) return new Response(JSON.stringify({ err: "Petición demasiado grande." }), { status: 413, headers: head });
+      body = JSON.parse(s);
+    } catch {
+      return new Response(JSON.stringify({ err: "Petición mal escrita." }), { status: 400, headers: head });
+    }
+    return new Response(JSON.stringify(await handle(env, body, ip)), { headers: head });
+  };
 };

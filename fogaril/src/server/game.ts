@@ -19,6 +19,12 @@ const LOSER_CALM = 4 * HOUR;
 const BOSS_LONG = 3 * DAY;
 const BOSS_SLEEP = DAY;
 const BOSS_HP = 8_000;
+/** Días sin venir para que una ciudad se duerma: pocos si apenas empezaba y ni contraseña tenía. */
+const idle = (d: CityDoc): number => (d.safe || d.c.b.fortaleza > 3 ? 14 : 3) * DAY;
+/** Una ciudad dormida y sin contraseña que nadie abre en este tiempo se borra. */
+const GONE = 90 * DAY;
+/** La celda de quien duerme: fuera del mapa. */
+const NOWHERE = 9999;
 export const COR_MAX = 30;
 export const COR_COST: Cost = { com: 5000, mad: 5000 };
 
@@ -33,6 +39,10 @@ export interface World {
   boss: { n: number; hp: number; max: number; t0: number; t1: number; dmg: Record<string, number>; /** Nombre y siglas de quien pega, para la tabla. */ who: Record<string, [string, string]> };
   prev: { n: number; won: boolean; max: number; dmg: Record<string, number> } | null;
   swept: number;
+  /** Lugares que dejó quien se fue, de adentro hacia afuera: ahí llegan los siguientes. */
+  free?: number[];
+  /** Qué pedazo del mundo se revisó en la última limpieza. */
+  part?: number;
 }
 export interface CityDoc {
   uid: string;
@@ -53,6 +63,8 @@ export interface CityDoc {
   hush?: number;
   /** Quien le pasó el enlace para llegar a este mundo. */
   by?: string;
+  /** Desde cuándo duerme: dejó de venir, su lugar del mapa quedó libre y al volver despierta en otro. */
+  off?: number;
   /** Las últimas tandas de órdenes ya atendidas: si la respuesta se perdió y el teléfono insiste, no se repiten. */
   did?: string[];
 }
@@ -69,8 +81,8 @@ export interface Cordada { id: string; name: string; tag: string; desc: string; 
 const WORLD_POP = 180;
 /** Lugares guardados para quienes llegan en el mismo instante en que el mundo se llena. */
 const SPARE = 20;
-/** Los lugares de quien se va no se vuelven a usar, así que también cuenta cuántos se han repartido. */
-export const worldRow = (W: World): Row<World> => ({ id: W.id, w: "", a: W.pop < WORLD_POP && W.next < WORLD_MAX - SPARE ? "abierto" : "lleno", b: "", n: W.pop, d: W });
+/** Está abierto mientras quepa gente y quede dónde: un lugar sin estrenar o uno que dejó alguien. */
+export const worldRow = (W: World): Row<World> => ({ id: W.id, w: "", a: W.pop < WORLD_POP && (W.next < WORLD_MAX - SPARE || !!W.free?.length) ? "abierto" : "lleno", b: "", n: W.pop, d: W });
 export class FullError extends GameError {}
 
 const rid = (): string => {
@@ -133,12 +145,15 @@ export class Game {
     ]);
     if (!T || T.a !== uid || !W || !C || C.w !== w) return null;
     const g = new Game(t, W.d, now);
+    g.me = uid;
     const d = g.keep(C.d);
     g.due = [mar.map((x) => x.d), fgt.map((x) => x.d)];
     const B = W.d.boss;
     const late = mar.length > 0 || fgt.length > 0 || (B.hp > 0 && now >= B.t1) || now - W.d.swept > HOUR || now - d.seen > SEEN || now - T.n > 6 * HOUR || (!!W.d.prev && d.c.boss.paid < W.d.prev.n);
     return { g, d, tok: T, late };
   }
+  /** Quien está pidiendo algo ahora mismo. */
+  private me = "";
   /** Lo vencido que ya se leyó al entrar. */
   private due: [MarchDoc[], TicketDoc[]] | null = null;
 
@@ -168,7 +183,8 @@ export class Game {
   async flush(): Promise<void> {
     const l = [...this.dirty].map((uid) => {
       const d = this.cities.get(uid)!;
-      return this.t.put<CityDoc>("cty", { id: uid, w: this.W.id, a: key(d.q, d.r), b: d.cid, n: power(d.c), d });
+      // dormida va hasta el fondo de la tabla; sin contraseña, además, por fecha, para encontrar las que nadie volvió a abrir
+      return this.t.put<CityDoc>("cty", { id: uid, w: this.W.id, a: key(d.q, d.r), b: d.cid, n: d.off === undefined ? power(d.c) : d.safe ? -9e15 : -d.seen, d });
     });
     if (this.worldDirty) l.push(this.t.put<World>("wld", worldRow(this.W)));
     this.dirty.clear();
@@ -187,18 +203,96 @@ export class Game {
     await this.saveCor(x);
   }
 
-  /** Funda la ciudad de alguien que llega. Cada cuatro lugares, uno es de una ciudad automática. */
-  async found(uid: string, name: string, bots: boolean): Promise<CityDoc> {
+  /** Un lugar para alguien: primero los que quedaron libres. De los que se estrenan, uno de cada cuatro es de una ciudad automática. */
+  private async place(bots: boolean): Promise<{ q: number; r: number } | null> {
     const W = this.W;
     this.worldDirty = true;
+    const n = W.free?.shift();
+    if (n !== undefined) return spotOf(n);
     if (bots && W.next % 4 === 3) await this.foundBot();
     const s = spotOf(W.next);
+    if (s) W.next++;
+    return s;
+  }
+  /** Funda la ciudad de alguien que llega. */
+  async found(uid: string, name: string, bots: boolean): Promise<CityDoc> {
+    const W = this.W;
+    const s = await this.place(bots);
     if (!s) throw new FullError("Este mundo está lleno.");
-    W.next++;
     W.pop++;
     const d: CityDoc = { uid, name, q: s.q, r: s.r, c: newCity(this.now), cid: "", tag: "", busy: 0, hits: {}, seen: this.now, mute: [], safe: false };
     this.mark(d);
     return d;
+  }
+  /** Deja libre el lugar de una ciudad que se va. */
+  private release(d: CityDoc): void {
+    const W = this.W;
+    for (let n = 0; n < W.next; n++) {
+      const s = spotOf(n)!;
+      if (s.q !== d.q || s.r !== d.r) continue;
+      W.free = [...(W.free ?? []), n].sort((a, b) => a - b);
+      W.pop = Math.max(0, W.pop - 1);
+      this.worldDirty = true;
+      return;
+    }
+  }
+  /**
+   * Quien deja de venir no pierde nada, pero su lugar sí se libera: así el mundo se queda con la gente que juega y no con ciudades vacías.
+   * Lo prestado vuelve a su dueño, sus fogariles se apagan y, si guiaba una Cordada, la guía pasa a alguien que sí viene.
+   */
+  private async sleep(d: CityDoc): Promise<void> {
+    for (const l of [...d.c.lit]) await this.quench(d, l.q, l.r);
+    for (const f of [{ a: d.uid }, { b: key(d.q, d.r) }]) for (const p of await this.t.find<PostDoc>("pst", { w: this.W.id, ...f, limit: 200 })) await this.leavePost(p.id, p.d);
+    const x = await this.cordada(d.cid);
+    const me = x?.mem.find((m) => m.uid === d.uid);
+    const here = (m: Member): number => (this.now - m.seen < 7 * DAY ? 1 : 0);
+    const heir = x?.mem.filter((m) => m !== me).sort((a, b) => here(b) - here(a) || b.role - a.role || b.seen - a.seen)[0];
+    if (x && me?.role === 2 && heir) {
+      me.role = 1;
+      heir.role = 2;
+      await this.saveCor(x);
+      await this.report(heir.uid, { k: "nota", title: x.name, text: `${d.name} lleva días sin venir. Ahora tú guías la Cordada.` });
+    }
+    this.release(d);
+    d.off = this.now;
+    d.q = d.r = NOWHERE;
+    this.mark(d);
+  }
+  /** Vuelve alguien cuya ciudad dormía: despierta en otra cumbre, con todo lo suyo y un día de tregua. */
+  async wake(d: CityDoc): Promise<void> {
+    let s = await this.place(true);
+    // con el mundo repleto, le cede su lugar la ciudad automática más lejana
+    for (let n = this.W.next - 1; !s && n >= 0; n--) {
+      const B = n % 4 === 3 ? await this.city(`bot-${this.W.id}-${n}`) : null;
+      if (!B) continue;
+      await this.t.del("cty", B.uid);
+      this.cities.delete(B.uid);
+      this.dirty.delete(B.uid);
+      s = { q: B.q, r: B.r };
+    }
+    if (!s) throw new FullError("Tu mundo está lleno por ahora. Tu ciudad está a salvo: vuelve a intentarlo más tarde.");
+    delete d.off;
+    d.q = s.q;
+    d.r = s.r;
+    d.c.shield = Math.max(d.c.shield, this.now + DAY);
+    this.W.pop++;
+    this.worldDirty = true;
+    this.mark(d);
+    await this.report(d.uid, { k: "nota", title: "Despertaste en otra cumbre", text: "Mientras no venías, la Bruma tapó tu risco y tu gente subió todo a otro. No falta nada, solo se apagaron tus fogariles. Tienes un día de tregua.", at: [d.q, d.r] });
+  }
+  /** Cada hora, un pedazo del mundo: se duermen las ciudades de quien ya no viene, y las que nadie protegió ni volvió a abrir se borran. */
+  private async tuck(): Promise<void> {
+    const W = this.W;
+    const PARTS = 6;
+    W.part = ((W.part ?? -1) + 1) % PARTS;
+    const l: string[] = [];
+    for (let n = W.part; n < W.next; n += PARTS) l.push(key(spotOf(n)!.q, spotOf(n)!.r));
+    for (const x of l.length ? await this.t.find<CityDoc>("cty", { w: W.id, a: l, limit: 100 }) : []) {
+      if (x.d.bot !== undefined || x.id === this.me || this.now - x.d.seen < idle(x.d)) continue;
+      const out = await Promise.all(["mar", "fgt"].map((k) => this.t.find(k, { w: W.id, a: x.id, limit: 1 })));
+      if (!out.some((y) => y.length)) await this.sleep(this.cities.get(x.id) ?? this.keep(x.d));
+    }
+    for (const x of await this.t.find<CityDoc>("cty", { w: W.id, a: key(NOWHERE, NOWHERE), min: GONE - this.now, limit: 10 })) if (x.id !== this.me) await this.erase(this.cities.get(x.id) ?? this.keep(x.d));
   }
   async foundBot(): Promise<void> {
     const W = this.W;
@@ -459,6 +553,7 @@ export class Game {
         for (const x of await this.t.find(k, { w: this.W.id, max: this.now - age, limit: 300 })) await this.t.del(k, x.id);
       }
       for (const x of await this.t.find<SiteDoc>("sit", { w: this.W.id, max: this.now - HOUR, limit: 300 })) await this.t.del("sit", x.id);
+      await this.tuck();
     }
   }
   private async tick(m: MarchDoc): Promise<void> {
@@ -1133,7 +1228,7 @@ export class Game {
     this.mark(A);
   }
   async rank(): Promise<RankRow[]> {
-    return (await this.t.find<CityDoc>("cty", { w: this.W.id, desc: true, limit: 140 })).filter((x) => x.d.bot === undefined).slice(0, 100).map((x) => ({ uid: x.id, name: x.d.name, tag: x.d.tag, val: x.n, fort: x.d.c.b.fortaleza }));
+    return (await this.t.find<CityDoc>("cty", { w: this.W.id, desc: true, limit: 140 })).filter((x) => x.d.bot === undefined && x.d.off === undefined).slice(0, 100).map((x) => ({ uid: x.id, name: x.d.name, tag: x.d.tag, val: x.n, fort: x.d.c.b.fortaleza }));
   }
 
   /* -------------------------------------------------------------------- estado */
@@ -1221,11 +1316,18 @@ export class Game {
     for (const x of await this.t.find<Flag>("mod", { w: this.W.id, limit: 5000 })) if (x.a === d.uid || x.d.by === d.uid) await this.t.del("mod", x.id);
     delete this.W.boss.dmg[d.uid];
     delete this.W.boss.who?.[d.uid];
-    this.W.pop = Math.max(0, this.W.pop - 1);
+    this.release(d);
     this.worldDirty = true;
     await this.t.del("cty", d.uid);
     this.cities.delete(d.uid);
     this.dirty.delete(d.uid);
+  }
+  /** Borra la cuenta, sus sesiones y su ciudad. */
+  async erase(d: CityDoc): Promise<void> {
+    for (const x of await this.t.find("tok", { w: "", a: d.uid, limit: 500 })) await this.t.del("tok", x.id);
+    await this.t.del("nam", d.name.toLowerCase());
+    await this.t.del("acc", d.uid);
+    await this.wipe(d);
   }
 }
 export const newWorld = (id: string, seed: number, now: number): World => ({

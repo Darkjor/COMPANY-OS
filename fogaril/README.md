@@ -51,6 +51,7 @@ Sin servidor el juego abre igual, en práctica local: el mismo servidor corre de
 ## Cuidarlo ya publicado
 
 - **Respaldo:** `pg_dump "$DATABASE_URL" -n fogaril -Fc -f fogaril.dump` (con la conexión directa, puerto 5432) y `pg_restore -d "$DATABASE_URL" fogaril.dump` para volver. Una vez al día basta.
+- **Vigilarlo:** `GET /api` contesta 200 si el servidor y la base están bien, y 503 si la base no responde. Un monitor gratuito que la visite cada cinco minutos avisa por correo si algo se cae.
 - **Charla:** se cuida sola. Un mensaje que reportan tres personas distintas se quita y su autor calla una hora; una Cordada entera cuenta como una voz. Lo demás, con `tools/modera.ts`.
-- **Mundos:** cada uno recibe 180 personas y al llenarse se abre otro. No hay que hacer nada. Quien llega con el enlace de alguien (`?con=…`, en «Invitar») entra al mundo de esa persona mientras quepa, aunque ya no reciba a nadie más.
-- **Limpieza:** la charla se borra a los 5 días, los informes a los 14 y los reportes a los 30.
+- **Mundos:** cada uno recibe 180 personas y al llenarse se abre otro. No hay que hacer nada. Quien deja de venir no ocupa lugar para siempre: su ciudad se duerme (a los 3 días si apenas empezaba, a los 14 si ya había avanzado) y ahí llega alguien nuevo. Al volver despierta en otra cumbre con todo lo suyo. Quien llega con el enlace de alguien (`?con=…`, en «Invitar») entra al mundo de esa persona mientras quepa, aunque ya no reciba a nadie más.
+- **Limpieza:** la charla se borra a los 5 días, los informes a los 14 y los reportes a los 30. Las cuentas sin contraseña que nadie abre en 90 días se borran completas; con contraseña, nunca.

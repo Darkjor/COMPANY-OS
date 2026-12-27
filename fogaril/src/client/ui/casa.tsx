@@ -255,7 +255,7 @@ export function Ajustes() {
       ) : (
         <form class="bloque pila" onSubmit={(e) => { e.preventDefault(); void app.op("protect", { pass }).then((r) => { if (r.code) { setCode(r.code); setPass(""); } }); }}>
           <h3>{s.me.safe ? "Cambiar contraseña" : "Protege tu cuenta"}</h3>
-          <p class="nota chica">Con tu nombre y una contraseña entras desde cualquier teléfono o computadora.</p>
+          <p class="nota chica">Con tu nombre y una contraseña entras desde cualquier teléfono o computadora, y tu ciudad no se borra aunque tardes en volver.</p>
           <div class="escribe">
             <input class="campo" type="password" autocomplete="new-password" minLength={6} placeholder="Al menos 6 caracteres" value={pass} aria-label="Contraseña nueva" onInput={(e) => setPass(e.currentTarget.value)} />
             <button type="submit" class="mm" aria-label="Guardar contraseña" disabled={pass.length < 6}><Icon n="si" s={20} /></button>

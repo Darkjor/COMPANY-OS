@@ -127,6 +127,8 @@ def altura(X, Y):
     for (px, py, ph, pr) in PICOS:
         d = np.hypot(Xc - px, (Yc - py) * 1.15) + 0.9 * rot + 0.5 * w2
         z = np.maximum(z, np.where(d < pr, 5.0 + ph * np.maximum(0, 1 - d / pr) ** 0.85 + 0.9 * rot, -99))
+        # faldas: las columnas se van quebrando hacia la Bruma en vez de cortarse a plomo
+        z = np.maximum(z, np.where((d >= pr) & (d < pr + 5.5), 5.0 - 27 * (np.maximum(0, d - pr) / 5.5) ** 0.8 * (0.60 + 0.80 * rot) + 0.9 * rot, -99))
     return z, camino, np.maximum(f, filo * (1 - camino) * 0.99), e, w, w2
 
 

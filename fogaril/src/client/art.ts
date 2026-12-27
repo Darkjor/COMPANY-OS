@@ -20,6 +20,8 @@ interface Art {
 }
 export const ART = raw as unknown as Art;
 export const url = (p: string): string => `${import.meta.env.BASE_URL}arte/${p}.webp`;
+/** Yesca, si su retrato ya está publicado. */
+export const yescaPic = (): string | null => (ART.anexos.includes("yesca") ? url("anexos/yesca") : null);
 
 /** Sprite de un edificio según su nivel; si falta ese tamaño usa el más cercano. */
 export function buildingArt(b: BuildingId, lvl: number): string {

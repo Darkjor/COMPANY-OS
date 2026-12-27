@@ -87,10 +87,43 @@ vuelo); revelado «AgX - Punchy» con exposición 0.3; lumbre 0, 0.7, 1.8, 3.6 y
 |---|---|---|
 | Tropas y enemigos | `tropas.py`, `brumarios.py` | Se esculpen con `sdf.py`; materiales en `materiales.py` |
 | Hojas de animación | `sprites.py` | 8 cuadros × 3 vistas, cámara a 38°, medidas reales en metros |
-| Retratos de tropas | `retratos.py` | Mismas tres luces y mismo humo que los dragones |
+| Retratos de tropas | `retratos.py`, `pelo.py` | Mismas tres luces y mismo humo que los dragones |
+| Rostros de la historia | `rostros.py`, `gente.py`, `ropa.py` | Yesca y el ahogado, con cara humana realista |
+| Portada e iconos | `portada.py`, `basalto.py` | Una sola toma en 3D: la Gran Dragona, el risco, el mar de Bruma y las torres |
 | Edificios | `kit.py`, `edificios.py`, `ciudad.py` | Tres tamaños por nivel; cámara a 42°; sol desde arriba a la izquierda |
 | Mapa | `mapa.py` | Riscos de basalto que salen de la Bruma |
 | Campos de batalla | `campo.py` | Cruz central despejada para que sirvan de pie y acostados |
+
+### Retratos y rostros
+
+- **Encuadre de busto.** De la cabeza al pecho, tres cuartos, casi a nivel y con aire arriba. En la ficha del juego la cara
+  debe leerse a 150 px. Los números van en `BUSTO`, en `retratos.py`.
+- **Pelo de verdad.** Melena, pelambre, borrega y algas son hebras (`pelo.manto`), no bultos esculpidos. Van muy oscuras: el
+  contraluz las aclara solo. En mechones, con `junta` entre 0.4 y 0.6; más junto se vuelve una cuerda.
+- **Tela que cuelga.** Pliegues de filo vivo que caen por su peso (`arruga`), orilla gastada y mugre abajo.
+- **Cara humana.** Cuerpo base de MakeHuman/MPFB (datos CC0), y encima arrugas esculpidas una por una (`Cara.surco`,
+  `Cara.vejez`), venas, pecas, cejas y ojos húmedos. La mirada va hacia quien juega.
+- **Vivos y ahogados.** Los vivos llevan luz cálida y fondo brasa; los ahogados, luz verde agua, ojos encendidos, percebes,
+  algas y óxido.
+
+```
+MPFB_DATA=…/mpfb2/src/mpfb/data PX=640 MUESTRAS=56 python rostros.py yesca salida.webp
+PX=640 MUESTRAS=44 python retratos.py carpeta minotauro sabueso
+```
+
+Los datos de cara y cuerpo no viven en este repo: son los de `mpfb2` (github.com/makehumancommunity/mpfb2), carpeta
+`src/mpfb/data`, publicados con licencia CC0.
+
+### Portada
+
+```
+PX=1600 MUESTRAS=52 python portada.py escena temporal     # una toma de 1600 × 1500, unos 25 minutos con un núcleo
+python portada.py arma temporal                           # recorta la ancha y la de teléfono, y saca los iconos
+```
+
+La niebla es volumen de verdad dentro de una malla de lomos; el cielo se pinta con `fondo.humo`. Las luces de la dragona no
+tocan la Bruma y el alba no toca a la dragona: así ella conserva su luz de siempre. Con `RECORTE=x0,y0,x1,y1` se mira una
+parte a tamaño final sin esperar toda la toma.
 
 Reglas que comparten:
 

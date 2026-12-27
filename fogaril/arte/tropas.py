@@ -132,12 +132,12 @@ def porteador():
     f = adulto("porteador", 0.98, 0.98)
     calzas(f, PARDO, bota=CUERO)
     t = cuerpo_tela(f, franjas(LANA, [], sombra=(PARDO, 0.80, 0.55)), falda=0.32, vuelo=0.085, pliegues=0.06)
-    v = f.part("chaleco", "cuero", CUERO, k=0.0, bone="chest", h=0.0085)
-    v.like(t, 0.013, ((-0.215, -0.3, 0.88), (0.215, 0.3, 1.50)))
-    v.slab([(-0.03, -0.7), (0.03, -0.7), (0.075, 0.2), (-0.075, 0.2)], c=(0, -0.2, 1.30), M=FR, t=0.36, op="s", k=0.004)
+    v = f.part("chaleco", "lana", mixc(LINO, LANA, 0.35), k=0.0, bone="chest", h=0.0085)
+    v.like(t, 0.016, ((-0.215, -0.3, 0.88), (0.215, 0.3, 1.50)))
+    v.slab([(-0.022, -0.7), (0.022, -0.7), (0.055, 0.2), (-0.055, 0.2)], c=(0, -0.2, 1.30), M=FR, t=0.36, op="s", k=0.004)
     cinto(f, t, bolsa=True, grosor=0.020)
-    vacio(f)
-    capucha(f, GRANA, r1=0.235, z1=-0.16, pico=0.05, borde=GRANA2)
+    vacio(f, y=-0.025, r=(0.074, 0.074, 0.104))
+    capucha(f, franjas(mixc(GRANA, GRANA2, 0.45), [], sombra=(GRANA2, 1.55, 1.36)), r1=0.225, z1=-0.15, pico=0.05, borde=mixc(CUERO, LANA, 0.4))
     for l in "LR":
         brazal(f, l, CUERO2, "cuero", codo=False, puno=False)
     guantes(f)
@@ -215,11 +215,15 @@ def tabardo(f, base, col=None, z1=0.62, ancho=0.125, off=0.013):
         o = mixc(o, np.asarray(ORO, np.float32), step(w - np.abs(u + 0.006 * np.sin(v * 60)), 0.0, 0.004) * (P[:, 1] < 0))
         return mixc(o, np.asarray(ORO, np.float32), np.maximum(banda(np.abs(u), ancho * f.a - 0.018, ancho * f.a - 0.006, 0.003), banda(P[:, 2], z1 + 0.012, z1 + 0.026, 0.003)))
     p = f.part("tabardo", "tela", col or pinta, k=0.006, bone="chest", h=0.0080)
-    p.like(base, off, ((-ancho * f.a, -0.3, 0.98 * f.z), (ancho * f.a, 0.3, 1.50 * f.z)))
-    for sy, y0 in ((-1, -0.128), (1, 0.128)):
-        M = np.column_stack([(1, 0, 0), (0, 0, 1), (0, -1, 0)]).astype(np.float32)
-        w = ancho * f.a
-        p.slab([(-w * 0.92, 0.03), (w * 0.92, 0.03), (w * 1.02, z1 - 1.0), (w * 0.5, z1 - 1.03), (-w * 0.5, z1 - 0.985), (-w * 1.02, z1 - 1.02)], c=(0, y0, 1.0 * f.z), M=rot(-9 * sy * -1, 0, 0) @ M, t=0.013, r=0.003, bend=1.1 * sy * -1 * -1, bone="hips")
+    w = ancho * f.a
+    p.like(base, off, ((-w, -0.3, 0.98 * f.z), (w, 0.3, 1.50 * f.z)))
+    # el faldón va pegado al vuelo de la cota y solo cuelga suelto por debajo de ella
+    p.like(base, off + 0.004, ((-w * 1.02, -0.45, 0.76 * f.z), (w * 1.02, 0.45, 1.02 * f.z)), bone="hips")
+    M = np.column_stack([(1, 0, 0), (0, 0, 1), (0, -1, 0)]).astype(np.float32)
+    for sy in (-1, 1):
+        P = np.column_stack([np.zeros(90), sy * np.linspace(0.05, 0.40, 90), np.full(90, 0.79 * f.z)]).astype(np.float32)
+        y0 = P[np.argmin(np.abs(base.dist(P) - off - 0.004)), 1]
+        p.slab([(-w * 1.0, 0.05), (w * 1.0, 0.05), (w * 1.06, z1 - 0.77), (w * 0.5, z1 - 0.80), (-w * 0.5, z1 - 0.755), (-w * 1.06, z1 - 0.79)], c=(0, y0, 0.77 * f.z), M=rot(8 * sy, 0, 0) @ M, t=0.013, r=0.003, bend=1.1 * sy * -1 * -1, bone="hips")
     return p
 
 

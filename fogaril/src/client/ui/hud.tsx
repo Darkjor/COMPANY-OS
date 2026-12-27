@@ -6,7 +6,7 @@ import { BUILDING_IDS, BUILDINGS, buildCost, canPay, COIN_NAME, COINS, crewsAt, 
 import { questAt, goalText, DAILY, dailyDone } from "../../core/quests.ts";
 import type { BuildingId, Res } from "../../core/types.ts";
 import { app } from "../app.ts";
-import { ART, dragonArt, url } from "../art.ts";
+import { ART, dragonArt, url, yescaPic } from "../art.ts";
 import { snd } from "../audio/sound.ts";
 import { roomy } from "../stage.ts";
 import { Icon, type IconName } from "./icons.tsx";
@@ -15,7 +15,6 @@ import { newPages } from "./libro.tsx";
 import { city, follow, hint, leads, map, nav, type Hint } from "./nav.ts";
 
 export const YESCA = "Yesca";
-export const yescaPic = (): string | null => (ART.anexos.includes("yesca") ? url("anexos/yesca") : null);
 
 function Avatar({ h }: { h: Hint | null }) {
   const d = app.city().dragon;
@@ -169,7 +168,7 @@ export function Talk({ h }: { h: Hint }) {
   const pic = yescaPic();
   return (
     <div class="yesca" role="dialog" aria-label="Encargo de Yesca">
-      {pic ? <img src={pic} alt="" /> : <span class="cara"><Icon n="fogaril" s={40} /></span>}
+      <span class="cara" style={pic ? bg(pic) : undefined}>{pic ? null : <Icon n="fogaril" s={40} />}</span>
       <div class="crece">
         <h3>{h.q.name}</h3>
         <p>{h.q.say}</p>

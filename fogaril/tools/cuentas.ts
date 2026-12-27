@@ -1,6 +1,7 @@
 /** Las cuentas de un mundo: todo lo que siempre debe cuadrar entre documentos. Devuelve lo que no cuadra; si está sano, nada. Solo lee. */
 import { armyRoom } from "../src/core/data.ts";
 import { key } from "../src/core/hex.ts";
+import { spotOf } from "../src/core/world.ts";
 import type { CityDoc, Cordada, MarchDoc, PostDoc, SiteDoc, TicketDoc, World } from "../src/server/game.ts";
 import type { Store } from "../src/server/store.ts";
 
@@ -18,11 +19,13 @@ export async function cuentas(store: Store, w: string): Promise<{ mal: string[];
     const by = new Map(cities.map((d) => [d.uid, d]));
     const people = cities.filter((d) => d.bot === undefined);
     const at = new Set<string>();
-    if (W.pop !== people.length) mal.push(`el mundo dice ${W.pop} personas y hay ${people.length}`);
+    const awake = people.filter((d) => d.off === undefined).length;
+    if (W.pop !== awake) mal.push(`el mundo dice ${W.pop} personas y hay ${awake}`);
     for (const d of cities) {
       const c = d.c;
       const who = d.name;
-      if (at.has(key(d.q, d.r))) mal.push(`dos ciudades en ${d.q},${d.r}`);
+      if (d.off === undefined && at.has(key(d.q, d.r))) mal.push(`dos ciudades en ${d.q},${d.r}`);
+      if (d.off !== undefined && c.lit.length) mal.push(`${who} duerme y todavía tiene fogariles`);
       at.add(key(d.q, d.r));
       for (const [r, n] of Object.entries(c.bag)) if (!(n >= 0) || !Number.isFinite(n)) mal.push(`${who}: ${r} = ${n}`);
       for (const [k, a] of [["tropa", c.troops], ["heridos", c.hurt]] as const) for (const [u, n] of Object.entries(a)) if (!(n! >= 0) || !Number.isInteger(n)) mal.push(`${who}: ${k} ${u} = ${n}`);
@@ -37,6 +40,8 @@ export async function cuentas(store: Store, w: string): Promise<{ mal: string[];
       for (const l of c.lit) if (sit.find((s) => s.q === l.q && s.r === l.r)?.own !== d.uid) mal.push(`${who}: cree tener el fogaril ${l.q},${l.r} y no es suyo`);
       if (d.cid && !cor.find((x) => x.id === d.cid)?.mem.some((x) => x.uid === d.uid)) mal.push(`${who}: cree estar en una Cordada que no lo tiene`);
     }
+    for (const n of W.free ?? []) if (n >= W.next || at.has(key(spotOf(n)!.q, spotOf(n)!.r))) mal.push(`el lugar ${n} se da por libre y está ocupado`);
+    if (new Set(W.free).size !== (W.free ?? []).length) mal.push("hay lugares libres repetidos");
     for (const x of [...mar, ...pst, ...fgt]) if (!by.has(x.uid)) mal.push(`tropa de nadie: ${x.uid}`);
     for (const s of sit) if (s.own && !by.get(s.own)?.c.lit.some((l) => l.q === s.q && l.r === s.r)) mal.push(`el fogaril ${s.q},${s.r} dice ser de ${s.ownName} y su ciudad no lo sabe`);
     for (const x of cor) {

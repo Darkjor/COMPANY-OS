@@ -11,8 +11,7 @@
 .aviso.quieto { position: static; box-shadow: none; }
 .co-com { color: #d99a2b; } .co-mad { color: #a86a3c; } .co-pie { color: #8d8296; } .co-hie { color: #6d8299; } .co-asc { color: #f0762c; }
 .yesca { position: fixed; z-index: 26; left: 50%; bottom: calc(var(--abajo) + 104px); transform: translateX(-50%); width: min(94vw, 460px); display: flex; gap: 13px; padding: 15px 16px; color: var(--tinta); background: linear-gradient(var(--bruma), var(--bruma2)); border-radius: 8px 28px 8px 28px; box-shadow: 0 12px 40px rgb(0 0 0 / .5), inset 0 1.5px 0 #fff; animation: aparece .2s; }
-.yesca > .cara, .yesca > img { width: 74px; height: 92px; flex: none; border-radius: 4px 18px; object-fit: cover; }
-.yesca .cara { display: grid; place-items: center; background: var(--basalto); color: var(--azafran2); }
+.yesca .cara { width: 92px; height: 118px; flex: none; margin: -40px 0 0 -4px; display: grid; place-items: center; border-radius: 4px 20px; background: var(--basalto) 44% 13%/152%; color: var(--azafran2); box-shadow: 0 6px 18px rgb(0 0 0 / .45), inset 0 0 0 1.5px rgb(255 208 106 / .55); }
 .yesca h3 { font: 700 24px/1 var(--titulo); margin-bottom: 5px; }
 .yesca .regalo { margin: 9px 0 11px; font-size: 14px; }
 .huevo { display: grid; place-items: center; color: #ff9d3c; }
@@ -114,4 +113,6 @@ button.mini:hover { filter: brightness(1.15); }
   .velo > .cuadro.larga { display: flex; max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); }
   .gana { top: calc(var(--arriba) + 92px); font-size: 16px; padding: 9px 16px; }
   .con-hoja .gana { left: calc((100vw - min(430px, 58vw)) / 2); }
+  .retrato-foto { background-position: center 27%; }
+  .yesca-foto { background-position: center 41%; }
 }

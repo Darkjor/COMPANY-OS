@@ -11,7 +11,7 @@
  * Aunque nadie corra esto, la charla se cuida sola: un mensaje que señalan tres personas distintas se quita y su autor calla una hora.
  */
 import { fileURLToPath } from "node:url";
-import { erase, rename } from "../src/server/api.ts";
+import { rename } from "../src/server/api.ts";
 import { Game, type CityDoc, type Flag } from "../src/server/game.ts";
 import type { Store } from "../src/server/store.ts";
 
@@ -86,7 +86,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       console.log(`${name} ahora se llama ${more}.`);
     } else if (what === "borra") {
       if (more !== "--seguro") throw new Error(`Esto borra para siempre la cuenta y la ciudad de «${name}». Si es lo que quieres, repite con --seguro.`);
-      await con(store, name, erase);
+      await con(store, name, (g, d) => g.erase(d));
       console.log(`La cuenta de ${name} ya no existe.`);
     } else throw new Error(`No conozco la orden «${what}». Abre tools/modera.ts: arriba están todas.`);
   } catch (e) {

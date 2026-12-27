@@ -17,6 +17,7 @@ from foto import camara, cielo, luz, reset, shoot
 LUZ_FONDO = dict(brasa=(168, 62, 22), basalto=(120, 92, 58), tormenta=(74, 78, 168), cria=(150, 96, 50), nacar=(46, 128, 112))
 LUMBRE = {1: 0.0, 2: 0.7, 3: 1.8, 4: 3.6, 5: 3.0}
 ABRE = {1: 5.0, 2: 9.0}
+LADO = {1: 0.35, 2: 0.87, 3: 1.31, 4: 1.62, 5: 1.72}  # corre la cámara para que las alas queden centradas en «alta»
 ANCHO_VUELO = {1: 9.6, 2: 15.2, 3: 17.8, 4: 20.0, 5: 21.5}
 
 
@@ -43,7 +44,7 @@ def main(lin, et, sal, tmp, que):
     rota = 0.9 if lin == "nacar" else 0.0
     nom = f"{lin}{et}"
     png = os.path.join(tmp, nom + ".png")
-    fino = "retrato" in que
+    fino = "retrato" in que or "alta" in que
     if que != ["vuelo"]:
         e = Escena(lin, et, 0.009 if fino else 0.012, 0.022 if fino else 0.030, cache=tmp, lumbre=LUMBRE[et], rota=rota, abre=ABRE.get(et, 13.0))
     if "retrato" in que:
@@ -65,9 +66,10 @@ def main(lin, et, sal, tmp, que):
     if "alta" in que:
         e.posa(D.Postura(D.erguida(16), etapa=et), D.alas_alto())
         an = {1: 7.6, 2: 11.4, 3: 13.0, 4: 14.4, 5: 15}[et]
-        c = (0, 2.4, 0.0 if et > 1 else -1.4)
+        c = np.array([0, 2.4, 0.0 if et > 1 else -1.4])
         luces(c, -36)
-        camara(c, -36, 5, an, 60, (960, 960))
+        a = np.radians(-36)
+        camara(c - np.array([np.cos(a), np.sin(a), 0]) * LADO[et], -36, 5, an, 60, (960, 960))
         shoot(png, (960, 960), 32)
         guarda(png, os.path.join(sal, nom + "_alta.webp"))
     if "vuelo" in que:
