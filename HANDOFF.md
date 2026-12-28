@@ -44,11 +44,7 @@ En la máquina del dueño se revisa y se une con `git fetch` + `git merge origin
 Corregido al unir: `claude --agent` no precarga `skills:` (los subagentes sí), así que `npm run spawn`
 pasa el texto de los skills con `--append-system-prompt`.
 
-## Rama `claude/modest-clarke-2l5jxe` (juego Fogaril, en proceso)
+## Juego Fogaril: se mudó a su propio repositorio
 
-- Qué es: juego de estrategia multijugador para el navegador, en `fogaril/`. No toca nada de `src/`, `web/` ni `hats/`.
-- Qué hay: el motor de batalla y los datos (`fogaril/src/core`) y las herramientas para esculpir y pintar el arte
-  (`fogaril/arte`, en Python con Blender como módulo, `bpy` 4.5.9 y Python 3.11). El juego ya está completo
-  y aquí está junto con lo que se hizo en `claude/fogaril-juego`. Lo que sigue está en `fogaril/HANDOFF.md`.
-- Qué se probó: `npm run revisa` dentro de `fogaril/` pasa (tipos, función al día y pruebas), y las pantallas se revisaron en Chromium en tamaño de teléfono y de computadora.
-- Decisión del dueño: el arte se hace aquí, no con un generador de imágenes. Los dragones son el centro del juego.
+- Desde el 27 de diciembre de 2026 vive en `Darkjor/fogaril` y está publicado en https://fogaril.vercel.app. Ahí están su `HANDOFF.md`, su código y su arte.
+- La carpeta `fogaril/` de la rama `claude/modest-clarke-2l5jxe` es una copia vieja: no se sigue trabajando ahí.
