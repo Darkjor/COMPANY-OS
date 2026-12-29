@@ -2,6 +2,7 @@
 import http from 'node:http';
 import { readFile, writeFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
+import { networkInterfaces } from 'node:os';
 import { TikTokLiveConnection, WebcastEvent, ControlEvent } from 'tiktok-live-connector';
 import { deChat, deLikes, lectorDeRegalos } from './eventos.mjs';
 import { anota, foto, tipo, menuGuardado, actualiza } from './fotos.mjs';
@@ -58,8 +59,9 @@ const cuerpo = async q => { let s = ''; for await (const p of q) { s += p; if (s
 const servidor = http.createServer(async (q, r) => {
   const responde = (n, x, tipo = 'application/json') => { r.writeHead(n, { 'content-type': tipo + '; charset=utf-8', 'cache-control': 'no-store' }); r.end(typeof x === 'string' ? x : JSON.stringify(x)); };
   try {
-    // Solo esta computadora, y solo desde esta página.
-    if (![`localhost:${PUERTO}`, `127.0.0.1:${PUERTO}`].includes(q.headers.host)) return responde(403, { error: 'No permitido' });
+    // Esta computadora controla. Los demás aparatos del Wi-Fi solo ven: nada de POST.
+    const aqui = q.socket.remoteAddress === '127.0.0.1', hosts = aqui ? ['localhost', '127.0.0.1'] : [q.socket.localAddress];
+    if (!hosts.some(h => q.headers.host === `${h}:${PUERTO}`) || (!aqui && q.method !== 'GET')) return responde(403, { error: 'No permitido' });
     const ruta = q.url.split('?')[0];
     if (q.method === 'GET' && ruta === '/') return responde(200, await readFile(new URL('index.html', AQUI), 'utf8'), 'text/html');
     if (q.method === 'GET' && ruta === '/eventos') {
@@ -85,10 +87,12 @@ const servidor = http.createServer(async (q, r) => {
   } catch (e) { responde(400, { error: e.message }); }
 });
 setInterval(() => { for (const r of pantallas) r.write(': sigo aquí\n\n'); }, 20000).unref();
-servidor.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `Ya está abierto. Entra a http://localhost:${PUERTO}` : e.message); process.exit(1); });
-servidor.listen(PUERTO, '127.0.0.1', async () => {
+servidor.on('error', e => { const abierto = e.code === 'EADDRINUSE'; console.error(abierto ? `Ya está abierto. Entra a http://localhost:${PUERTO}` : e.message); process.exit(abierto ? 2 : 1); // 2: Iniciar.bat no lo reintenta
+ });
+servidor.listen(PUERTO, '0.0.0.0', async () => {
   const url = `http://localhost:${PUERTO}`;
   console.log(`La Arena en Vivo: ${url}\nNo cierres esta ventana mientras transmites.`);
+  for (const [red, l] of Object.entries(networkInterfaces())) for (const i of l) if (i.family === 'IPv4' && !i.internal && !/^vEthernet/.test(red)) console.log(`En el cel, con el mismo Wi-Fi: http://${i.address}:${PUERTO}`);
   if (process.platform === 'win32' && !process.env.NO_ABRIR) spawn('cmd', ['/c', 'start', '', url], { stdio: 'ignore' });
   let cuenta = ''; try { cuenta = JSON.parse(await readFile(GUARDADO, 'utf8')).cuenta || ''; } catch {}
   conecta(cuenta);

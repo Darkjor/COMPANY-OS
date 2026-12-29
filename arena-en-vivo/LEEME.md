@@ -14,17 +14,23 @@ Todo corre en tu computadora y no pide la contraseña de TikTok, solo el usuario
 
 En TikTok LIVE Studio elige formato vertical y agrega la ventana del navegador (captura de ventana).
 En la página presiona **Solo la pantalla del juego** y recorta la captura al juego.
-No minimices ni tapes esa ventana: el navegador frena el juego. Tampoco cierres la ventana negra.
+No minimices ni tapes esa ventana: el navegador frena el juego. Tampoco cierres la ventana negra; si el juego se cae, ahí mismo se vuelve a abrir solo.
 
 Con el juego limpio: **E** empieza, **P** pausa, **J** suelta al jefe, **Esc** regresa a los controles.
+
+### Desde el cel
+
+Con el cel en el mismo Wi-Fi, abre el link que sale en la ventana negra (`http://192.168…:4848`). Desde ahí solo se ve: la cuenta se cambia en la computadora.
+Cada aparato corre su propia pelea con el mismo chat, así que transmite solo uno. Cualquiera en ese Wi-Fi puede abrirlo.
 
 ## Qué hace el público
 
 | En el live | En el juego |
 |---|---|
 | Comenta YO | Entra; si ya hay pelea, queda para la siguiente |
-| 1 o 2 | Escoge bando en Guerra de bandos |
-| ATACA / ESCUDO | Pega más fuerte / se cubre unos segundos |
+| YO 1 o YO 2 (o solo 1 o 2) | Escoge bando en Guerra de bandos; con solo YO, el juego reparte |
+| ATACA | Pega al doble 4 s; se puede repetir cada 9 s. Gana 17 % en vez de 8 %* |
+| ESCUDO | Recibe la mitad del daño 3 s; se puede repetir cada 10 s. Gana 13 % en vez de 8 %* |
 | @usuario | Va por esa persona |
 | Likes | Llenan la barra que suelta al jefe (500; se cambia en la página) |
 
@@ -34,21 +40,22 @@ Entrar y ganar es gratis. Un regalo ayuda según su precio en monedas y siempre 
 
 | Regalo | Monedas | Efecto | Además | Gana la pelea* |
 |---|---|---|---|---|
-| Ninguno | 0 | | | 8 % |
-| Rosa | 1 | +5 de vida | Si estás fuera o caído, entras | 7 % |
-| Corazón con dedos | 5 | Furia, 8 s | +15 de vida | 13 % |
-| Perfume | 20 | Escudo, 6 s | +20 de vida | 23 % |
-| Dona | 30 | Silla, 12 s | +30 de vida | 21 % |
-| Gorra | 99 | Gigante, 12 s | +40 de vida | 45 % |
-| Galaxia | 1,000 | Trueno a todos | +50 de vida y gigante | 73 % |
+| Ninguno | 0 | | | 10 % |
+| Rosa | 1 | +5 de vida | Si estás fuera o caído, entras | 10 % |
+| Corazón con dedos | 5 | Furia | +15 de vida | 11 % |
+| Perfume | 20 | Escudo | +20 de vida | 26 % |
+| Dona | 30 | Silla | +30 de vida | 37 % |
+| Gorra | 99 | Gigante | +40 de vida | 62 % |
+| Galaxia | 1,000 | Trueno a todos | +50 de vida y gigante | 82 % |
 
-*Medido en 150 peleas simuladas de 10 luchadores donde solo uno manda un regalo, al empezar. Margen de unos 5 a 8 puntos.
+*Medido en 500 peleas simuladas de 10 luchadores donde solo uno manda un regalo, al empezar. Margen de unos 3 a 5 puntos.
 
+- Furia, escudo, silla y gigante duran toda la pelea, aunque la persona caiga y regrese con otro regalo. En la siguiente pelea todos empiezan sin nada.
 - Cualquier otro regalo cuenta por su precio: uno de 100 monedas hace lo de la Gorra.
 - Los chicos seguidos se suman (hasta 8 s entre uno y otro): 30 rosas también dan la silla.
 - Todos los regalos meten o regresan a la pelea. Si ya hay muerte súbita o terminó, se guardan para la siguiente mientras no se cierre la página.
-- **Fotos reales:** al conectarse, el programa pide a TikTok la lista de regalos y guarda las fotos en `regalos/`. Son de TikTok, así que no se suben al repo. Si una falla, sale un dibujo propio. Si el regalo anunciado no existe en tu región, se anuncia el más barato que da el mismo efecto. Falta probarlo con TikTok real.
-- Efectos y vidas están en `NIV` y `efecto()` de `index.html`.
+- **Fotos reales:** al conectarse, el programa pide a TikTok la lista de regalos y guarda las fotos en `regalos/`. Son de TikTok, así que no se suben al repo. Si una falla, sale un dibujo propio. Si el regalo anunciado no existe en tu región, se anuncia el más barato que da el mismo efecto. Probado con TikTok real el 29-dic-2026.
+- Efectos, vidas y fuerza están en `NIV`, `efecto()` y `FZ` de `index.html`.
 
 ### Cuidados con las reglas de TikTok
 
@@ -72,11 +79,11 @@ curl -X POST http://localhost:4848/prueba -H "content-type: application/json" -d
 curl -X POST http://localhost:4848/prueba -H "content-type: application/json" -d '{"t":"regalo","n":"ana","g":"Rose","d":1,"c":5}'
 ```
 
-`npm test` revisa que se entiendan los mensajes de TikTok.
+`npm test` revisa los mensajes de TikTok y las reglas del juego.
 
 ## Estado y pendientes
 
-- **Falta probarlo con un live real.** Se hizo en la nube, donde TikTok está bloqueado. Todo lo demás se probó con eventos simulados.
+- Probado el 29-dic-2026 leyendo un live público: conexión, chat, likes, regalos y fotos. **Falta transmitirlo en el live propio.**
 - Falta confirmar que la cuenta puede usar LIVE Studio.
 - El juego baja 90 px para dejar libre la franja donde TikTok pone el perfil. Es un cálculo: ajustar `g.translate(0,90)` en `index.html` al verlo en un teléfono.
 - La conexión usa [tiktok-live-connector](https://github.com/zerodytrash/TikTok-Live-Connector) (AGPL-3.0), que no es oficial y firma con un servicio externo, Euler Stream. Puede fallar o tener límites, y no está revisado si TikTok lo permite en sus reglas.
