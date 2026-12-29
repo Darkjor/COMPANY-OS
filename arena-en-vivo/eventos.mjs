@@ -17,10 +17,21 @@ export function deLikes(d) {
   return n > 0 ? { t: 'likes', n } : null;
 }
 
-export function deRegalo(d) {
-  const n = usuario(d.user), g = d.gift ?? d.giftDetails ?? {};
-  const enRacha = g.combo ?? (g.type ?? g.giftType) === 1;
-  // Los regalos en racha mandan un mensaje por toque: solo cuenta el último, con el total.
-  if (!n || (enRacha && !d.repeatEnd)) return null;
-  return { t: 'regalo', n, d: (Number(g.diamondCount) || 1) * (Number(d.repeatCount) || 1) };
+// Los regalos en racha mandan un mensaje por toque con el total acumulado. Se pasa solo lo nuevo,
+// para que el juego responda al instante y nada se cuente dos veces.
+export function lectorDeRegalos() {
+  const rachas = new Map();
+  return d => {
+    const n = usuario(d.user), g = d.gift ?? d.giftDetails ?? {};
+    if (!n) return null;
+    const total = Math.max(1, Number(d.repeatCount) || 1);
+    let c = total;
+    if (g.combo ?? (g.type ?? g.giftType) === 1) {
+      const k = [n, d.giftId, d.groupId].join('|'), antes = rachas.get(k) ?? 0;
+      c = total < antes ? total : total - antes;
+      if (d.repeatEnd) rachas.delete(k); else rachas.set(k, total);
+      if (rachas.size > 500) rachas.delete(rachas.keys().next().value);
+    }
+    return c > 0 ? { t: 'regalo', n, g: String(g.name ?? g.giftName ?? '').slice(0, 30), d: Number(g.diamondCount) || 1, c } : null;
+  };
 }

@@ -3,7 +3,7 @@ import http from 'node:http';
 import { readFile, writeFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { TikTokLiveConnection, WebcastEvent, ControlEvent } from 'tiktok-live-connector';
-import { deChat, deLikes, deRegalo } from './eventos.mjs';
+import { deChat, deLikes, lectorDeRegalos } from './eventos.mjs';
 
 const PUERTO = Number(process.env.PUERTO) || 4848;
 const AQUI = new URL('./', import.meta.url), GUARDADO = new URL('cuenta.json', AQUI);
@@ -32,7 +32,7 @@ async function conecta(cuenta) {
     const pasa = f => d => { if (vigente()) try { manda(f(d)); } catch (e) { console.error('Mensaje no entendido:', e.message); } };
     c.on(WebcastEvent.CHAT, pasa(deChat));
     c.on(WebcastEvent.LIKE, pasa(deLikes));
-    c.on(WebcastEvent.GIFT, pasa(deRegalo));
+    c.on(WebcastEvent.GIFT, pasa(lectorDeRegalos()));
     c.on(ControlEvent.ERROR, e => console.error('Aviso de la conexión:', e?.info || e?.message || e));
     c.on(ControlEvent.DISCONNECTED, () => { if (vigente() && estado.e === 'conectado') { pon('esperando', 'Se cortó la conexión'); otraVez(10); } });
     await c.connect();
