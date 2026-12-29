@@ -47,6 +47,7 @@ Entrar y ganar es gratis. Un regalo ayuda según su precio en monedas y siempre 
 - Cualquier otro regalo cuenta por su precio: uno de 100 monedas hace lo de la Gorra.
 - Los chicos seguidos se suman (hasta 8 s entre uno y otro): 30 rosas también dan la silla.
 - Todos los regalos meten o regresan a la pelea. Si ya hay muerte súbita o terminó, se guardan para la siguiente mientras no se cierre la página.
+- **Fotos reales:** al conectarse, el programa pide a TikTok la lista de regalos y guarda las fotos en `regalos/`. Son de TikTok, así que no se suben al repo. Si una falla, sale un dibujo propio. Si el regalo anunciado no existe en tu región, se anuncia el más barato que da el mismo efecto. Falta probarlo con TikTok real.
 - Efectos y vidas están en `NIV` y `efecto()` de `index.html`.
 
 ### Cuidados con las reglas de TikTok
@@ -83,4 +84,4 @@ curl -X POST http://localhost:4848/prueba -H "content-type: application/json" -d
 
 ## Archivos
 
-`index.html` es el juego (el mismo que está publicado en Claude) · `servidor.mjs` lee el live y sirve la página · `eventos.mjs` traduce los mensajes · `cuenta.json` guarda tu usuario y no se sube al repo.
+`index.html` es el juego (el mismo que está publicado en Claude) · `servidor.mjs` lee el live y sirve la página · `eventos.mjs` traduce los mensajes · `fotos.mjs` baja las fotos de los regalos · `cuenta.json` guarda tu usuario y no se sube al repo.

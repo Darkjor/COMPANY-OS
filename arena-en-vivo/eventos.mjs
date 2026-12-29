@@ -32,6 +32,6 @@ export function lectorDeRegalos() {
       if (d.repeatEnd) rachas.delete(k); else rachas.set(k, total);
       if (rachas.size > 500) rachas.delete(rachas.keys().next().value);
     }
-    return c > 0 ? { t: 'regalo', n, g: String(g.name ?? g.giftName ?? '').slice(0, 30), d: Number(g.diamondCount) || 1, c } : null;
+    return c > 0 ? { t: 'regalo', n, g: String(g.name ?? g.giftName ?? '').slice(0, 30), d: Number(g.diamondCount) || 1, c, id: String(g.id ?? d.giftId ?? '') } : null;
   };
 }

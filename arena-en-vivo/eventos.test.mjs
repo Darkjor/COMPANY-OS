@@ -13,8 +13,8 @@ test('comentario con mención', () => assert.equal(deChat({ user, content: '@Bet
 test('likes', () => assert.deepEqual(deLikes(real(WebcastLikeMessage, { user, count: 15 })), { t: 'likes', n: 15 }));
 test('una racha entrega solo lo nuevo y nunca repite', () => {
   const lee = lectorDeRegalos(), m = (repeatCount, repeatEnd, groupId = '7') =>
-    lee(real(WebcastGiftMessage, { user, giftId: '5655', groupId, repeatCount, repeatEnd, gift: { name: 'Rose', combo: true, type: 1, diamondCount: 1 } }));
-  assert.deepEqual(m(1, 0), { t: 'regalo', n: 'ana.gdl', g: 'Rose', d: 1, c: 1 });
+    lee(real(WebcastGiftMessage, { user, giftId: '5655', groupId, repeatCount, repeatEnd, gift: { id: '5655', name: 'Rose', combo: true, type: 1, diamondCount: 1 } }));
+  assert.deepEqual(m(1, 0), { t: 'regalo', n: 'ana.gdl', g: 'Rose', d: 1, c: 1, id: '5655' });
   assert.equal(m(4, 0).c, 3);
   assert.equal(m(4, 1), null);
   assert.equal(m(2, 1, '8').c, 2);
